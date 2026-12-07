@@ -246,11 +246,22 @@ class ScreenSession(
                 _code.value = code
 
                 connect(password, claim, notify = false) // the welcome is applied as it arrives
+                dropAfterWelcomeForTest?.invoke(this@ScreenSession)
 
                 // Clock-sync burst before the engine starts acting on anchors (it stays disabled until then).
                 pingBurst(this@ScreenSession.settings.burstSamples)
+
+                // The connection may have closed during the burst (§14.3). If the theatre ended it (kicked, closed,
+                // replaced), the join fails with that reason; a plain drop reconnects as usual once the loop runs.
+                closedWhileJoining?.takeIf { it.isFinal }?.let { final ->
+                    throw TheatreException(0, "connection closed (${final.reason})", if (final.status == 4001) final.reason else null)
+                }
                 engine.enabled = true
                 loop = scope.launch { runLoop() }
+                closedWhileJoining?.let { pending ->
+                    closedWhileJoining = null
+                    handleClose(pending)
+                }
             }
         } catch (e: Throwable) {
             withContext(NonCancellable) { close() }
@@ -335,9 +346,20 @@ class ScreenSession(
     }
 
     private fun onConnectionClosed(c: ScreenConnection, info: ConnectionClosed) {
-        if (c !== conn || disposed.get() || loop == null) return // stale socket, leaving, or still joining
+        if (c !== conn || disposed.get()) return // stale socket, or leaving
+        if (loop == null) {
+            // Still joining: before the welcome the join fails by itself; after it, the join handles this when the clock
+            // burst ends (it used to be dropped, leaving a session that looked joined but was offline).
+            closedWhileJoining = info
+            return
+        }
+        handleClose(info)
+    }
+
+    /** A close by the theatre (kicked, closed, replaced) ends the session; a drop reconnects. */
+    private fun handleClose(info: ConnectionClosed) {
         if (info.isFinal) {
-            emit(SessionEvent.Closed(info.reason))
+            emitClosed(info.reason)
             return
         }
         if (!_reconnecting.value) {
@@ -350,6 +372,16 @@ class ScreenSession(
      * Network drop: keep playing on the last anchor and rejoin with the same token (no password needed: the theatre
      * remembers us). Gives up after [RECONNECT_WINDOW], or at once on a real rejection.
      */
+    /** A close that arrived between the welcome and the loop starting (on the session's thread). */
+    private var closedWhileJoining: ConnectionClosed? = null
+    private val closedRaised = AtomicBoolean(false)
+
+    /** [SessionEvent.Closed] once: a refused reconnect closes the socket (4001) and fails the reconnect, and both used to
+     *  report it. */
+    private fun emitClosed(reason: String) {
+        if (closedRaised.compareAndSet(false, true)) emit(SessionEvent.Closed(reason))
+    }
+
     private suspend fun reconnectLoop(firstReason: String) {
         var reason = firstReason
         emit(SessionEvent.Reconnecting)
@@ -369,7 +401,7 @@ class ScreenSession(
                 // A rejection by the theatre (status 0, with a code) or a screen that's gone ends it; anything else retries.
                 if (e is TheatreException && ((e.status == 0 && e.code != null) || e.status == 404)) {
                     _reconnecting.value = false
-                    if (!disposed.get()) emit(SessionEvent.Closed(e.code ?: "closed")) // banned, closed, full…
+                    if (!disposed.get()) emitClosed(e.code ?: "closed") // banned, closed, full…
                     return
                 }
                 if (disposed.get()) return
@@ -378,7 +410,7 @@ class ScreenSession(
             attempt++
         }
         _reconnecting.value = false
-        if (!disposed.get()) emit(SessionEvent.Closed("couldn't reconnect ($reason)"))
+        if (!disposed.get()) emitClosed("couldn't reconnect ($reason)")
     }
 
     // ---- Commands (the theatre validates permissions) ---------------------------------
@@ -610,7 +642,28 @@ class ScreenSession(
         }
     }
 
+    private val bursting = AtomicBoolean(false)
+
+    /** Clock bursts started (one at a time; a request while one runs is dropped). */
+    @Volatile
+    internal var burstsRun: Int = 0
+        private set
+
+    /**
+     * One clock-sync round at a time, as the web does: a gap burst, the 2-minute re-sync and the burst after a reconnect
+     * could otherwise overlap (a burst waits between pings) and mix their samples into one commit.
+     */
     private suspend fun pingBurst(samples: Int) {
+        if (!bursting.compareAndSet(false, true)) return
+        try {
+            burstsRun++
+            runBurst(samples)
+        } finally {
+            bursting.set(false)
+        }
+    }
+
+    private suspend fun runBurst(samples: Int) {
         repeat(samples) {
             conn.send("ping", obj("t0" to clock.localNowMs - pingHeadStartForTestMs))
             delay(settings.burstInterval)
@@ -626,7 +679,7 @@ class ScreenSession(
             rttJumpBursts++
             Diag.add("clock", "rtt jumped to ${fixed(pending, 1)} ms (was ${fixed(clock.rttMs, 1)}): full burst")
             clock.discardSamples()
-            pingBurst(settings.burstSamples)
+            runBurst(settings.burstSamples) // inside this round, so the guard stays held
             return
         }
         if (clock.commit()) {
@@ -716,6 +769,7 @@ class ScreenSession(
             val loopJob = loop
             val c = conn
             if (loopJob != null && c.isOpen) c.send("leave")
+            engine.enabled = false // the player is no longer driven by this screen (as the web)
             scope.cancel()
             inbox.close()
             if (loopJob != null) withTimeoutOrNull(1000) { loopJob.join() }
@@ -738,6 +792,10 @@ class ScreenSession(
     }
 
     companion object {
+        /** Test hook: runs right after the welcome of a join (e.g. to drop the connection during its clock burst). */
+        @Volatile
+        internal var dropAfterWelcomeForTest: ((ScreenSession) -> Unit)? = null
+
         /** How long to keep trying after the connection drops. Matches the theatre's reconnect grace. */
         val RECONNECT_WINDOW: Duration = 60.seconds
 

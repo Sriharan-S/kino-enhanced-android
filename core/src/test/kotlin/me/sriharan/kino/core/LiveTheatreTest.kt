@@ -25,7 +25,9 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * End-to-end checks against a real theatre (ported from the Windows LiveTheatreTests). Opt-in: set KINO_LIVE_THEATRE to
@@ -284,6 +286,75 @@ class LiveTheatreTest {
         waitFor { host.ready.value?.done == true }
         assertEquals(2, host.ready.value!!.answers.count { it.value })
         host.closeScreen()
+    }
+
+    @Test
+    fun a_drop_during_the_joins_clock_burst_reconnects_instead_of_going_quiet() = live {
+        val api = api()
+        val (host, created) = ScreenSession.create(api, identity("test-live-host"), SimPlayer(), CreateScreenRequest("Join drop test", "public"), "Host")
+        closing(host)
+        val resolved = api.resolve(created.code)!!
+
+        // The connection drops right after the welcome, while the join's clock burst runs.
+        ScreenSession.dropAfterWelcomeForTest = { it.simulateNetworkDrop() }
+        val viewer = try {
+            closing(ScreenSession.joinResolved(api, identity("test-live-viewer"), SimPlayer(), resolved, "Viewer"))
+        } finally {
+            ScreenSession.dropAfterWelcomeForTest = null
+        }
+        val reconnected = AtomicInteger(0)
+        val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+            viewer.events.collect { if (it is SessionEvent.Reconnected) reconnected.incrementAndGet() }
+        }
+        try {
+            waitFor { reconnected.get() == 1 } // it used to stay offline, looking joined
+            host.seek(150.0)
+            waitFor { (viewer.engine.anchor?.position ?: 0.0) >= 150 } // and it hears the screen again
+        } finally {
+            watch.cancel()
+        }
+    }
+
+    @Test
+    fun a_refused_reconnect_reports_closed_once() = live {
+        val api = api()
+        val (host, created) = ScreenSession.create(api, identity("test-live-host"), SimPlayer(), CreateScreenRequest("Closed once test", "public"), "Host")
+        closing(host)
+        val resolved = api.resolve(created.code)!!
+        val viewer = closing(ScreenSession.joinResolved(api, identity("test-live-viewer"), SimPlayer(), resolved, "Viewer"))
+        waitFor { host.viewers.value.size == 2 }
+        val reasons = ConcurrentLinkedQueue<String>()
+        val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+            viewer.events.collect { if (it is SessionEvent.Closed) reasons.add(it.reason) }
+        }
+        try {
+            val id = viewer.self.value!!.id
+            viewer.simulateNetworkDrop() // the viewer reconnects after 300 ms…
+            host.ban(id) // …and is refused: banned
+            waitFor { reasons.isNotEmpty() }
+            delay(2000) // a second report would come straight after the first
+            assertEquals(listOf("banned"), reasons.toList())
+        } finally {
+            watch.cancel()
+        }
+    }
+
+    @Test
+    fun clock_bursts_run_one_at_a_time() = live {
+        val (host, _) = ScreenSession.create(api(), identity("test-live-host"), SimPlayer(), CreateScreenRequest("Burst guard test", "public"), "Host")
+        closing(host)
+        val before = host.burstsRun
+        listOf(launch { host.resyncNow() }, launch { host.resyncNow() }, launch { host.resyncNow() }).forEach { it.join() }
+        assertEquals(before + 1, host.burstsRun) // the other two were dropped, not mixed into the same commit
+    }
+
+    @Test
+    fun leaving_switches_the_sync_engine_off() = live {
+        val (host, _) = ScreenSession.create(api(), identity("test-live-host"), SimPlayer(), CreateScreenRequest("Engine off test", "public"), "Host")
+        assertTrue(host.engine.enabled)
+        host.closeScreen()
+        host.close()
+        assertFalse(host.engine.enabled) // the player is no longer driven by a screen it left
     }
 
     private suspend fun waitFor(condition: () -> Boolean) {
