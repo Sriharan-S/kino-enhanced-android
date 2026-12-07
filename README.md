@@ -29,6 +29,7 @@ in `local.properties` (`sdk.dir=…`) or `ANDROID_HOME`.
 ```bash
 ./gradlew :core:test                 # core unit and contract tests (JVM)
 ./gradlew :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest      # app JVM tests, including screenshots of the screens (app/build/screenshots)
 ./gradlew :app:lintDebug
 ./gradlew :app:connectedDebugAndroidTest   # device tests, with a device or emulator attached
 ```
@@ -44,7 +45,8 @@ Behind a TLS-inspecting proxy on Windows, Gradle needs the Windows certificate s
 
 Every push and pull request (`.github/workflows/ci.yml`):
 
-- **Build:** core unit and contract tests, lint, the debug APK (kept as an artifact for 14 days) and the device-test APK.
+- **Build:** core unit and contract tests, the app's JVM tests (the screenshots are kept as an artifact), lint, the
+  debug APK (kept for 14 days) and the device-test APK.
 - **Device tests:** the app's UI tests on an Android 15 emulator.
 - **Live theatre tests:** the core tests against a local theatre from the main repo.
 

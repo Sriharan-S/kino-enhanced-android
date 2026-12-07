@@ -28,7 +28,13 @@ jobs:
       - name: Build and test
         env:
           KINO_PROTOCOL_DIR: ${{ github.workspace }}/_kino/protocol
-        run: ./gradlew :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+      - name: Screenshots (rendered on the JVM by the screenshot tests)
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: app/build/screenshots
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: kino-debug-apk

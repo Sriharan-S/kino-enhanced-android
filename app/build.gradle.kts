@@ -33,9 +33,18 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // JVM tests render Compose screens with Robolectric (native graphics) for the screenshot tests.
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 kotlin { jvmToolchain(21) }
+
+// Screenshot tests (ScreenshotTest) write PNGs to app/build/screenshots; Roborazzi records only when asked.
+tasks.withType<Test>().configureEach {
+    systemProperty("roborazzi.test.record", "true")
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+}
 
 dependencies {
     implementation(project(":core"))
@@ -53,6 +62,11 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
