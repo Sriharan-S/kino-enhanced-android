@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases will be
+tagged `v<version>`, and each `## <version>` section becomes that release's notes.
+
+## Unreleased
+
+- **Start of the Android client:** Kotlin, Jetpack Compose and libmpv, Android 8 and later. The app has the original
+  Kino's logo as its launcher icon (adaptive, with a themed-icon layer), its colours and Lexend, and follows the
+  system's dark or light setting. Kino keeps nothing in backups: the device key stays on the device.
+- **Core, ported from Kino for Windows with its tests:** the protocol v1 types and permissions; clock sync, the rate
+  controller, the sync engine and the status reporter.

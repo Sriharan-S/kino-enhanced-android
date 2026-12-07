@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, unit and contract tests, lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the protocol examples (main repo)
+        uses: actions/checkout@v7
+        with:
+          repository: Sriharan-S/kino-enhanced
+          path: _kino
+          sparse-checkout: protocol
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build and test
+        env:
+          KINO_PROTOCOL_DIR: ${{ github.workspace }}/_kino/protocol
+        run: ./gradlew :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kino-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            core/build/reports
+            app/build/reports
+
+  device:
+    name: Device tests (Android emulator)
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - uses: actions/checkout@v7
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Run the device tests on an emulator (Android 15, x86_64)
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew :app:connectedDebugAndroidTest --console=plain
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-reports
+          path: app/build/reports/androidTests
+
+  live:
+    name: Live theatre tests (local theatre from the main repo)
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the theatre (main repo)
+        uses: actions/checkout@v7
+        with:
+          repository: Sriharan-S/kino-enhanced
+          path: _kino
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: _kino/theatre/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Start a local theatre
+        working-directory: _kino/theatre
+        run: |
+          npm ci
+          npx wrangler dev --port 8787 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/info > /dev/null && exit 0; sleep 1; done
+          cat wrangler.log; exit 1
+      - name: Live session tests
+        env:
+          KINO_LIVE_THEATRE: http://127.0.0.1:8787
+          KINO_PROTOCOL_DIR: ${{ github.workspace }}/_kino/protocol
+        run: ./gradlew :core:test --console=plain
+      - if: failure()
+        run: cat _kino/theatre/wrangler.log || true
