@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window before Compose draws: the theme's surface, so there is no flash. Compose draws everything else. -->
+    <style name="Theme.Kino" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kino_ground_light</item>
+    </style>
+</resources>
