@@ -8,15 +8,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Runs on a device or emulator (CI): the app starts and shows its start page. */
+/** Runs on a device or emulator (CI): the app opens on the lobby. */
 @RunWith(AndroidJUnit4::class)
 class StartTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun startPageShowsTheNameAndTagline() {
-        compose.onNodeWithText("Kino").assertIsDisplayed()
+    fun opensOnTheLobby() {
         compose.onNodeWithText("Watch together, in sync.").assertIsDisplayed()
+        compose.onNodeWithText("Start a screen").assertIsDisplayed()
+        compose.onNodeWithText("Join one").assertIsDisplayed()
     }
 }
