@@ -5,20 +5,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import me.sriharan.kino.core.net.ResolvedScreen
-import me.sriharan.kino.core.net.TheatreApi
-import me.sriharan.kino.core.net.TheatreEntry
-import me.sriharan.kino.core.protocol.CreateScreenRequest
 import me.sriharan.kino.ui.lobby.LobbyActions
 import me.sriharan.kino.ui.lobby.LobbyScreen
 import me.sriharan.kino.ui.lobby.LobbyViewModel
-import me.sriharan.kino.ui.lobby.SessionStarter
+import me.sriharan.kino.ui.screen.ScreenController
+import me.sriharan.kino.ui.screen.ScreenRoute
 import me.sriharan.kino.ui.theme.KinoTheme
 
 class MainActivity : ComponentActivity() {
@@ -29,21 +27,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Until the screen session is ported, joining and creating say so. */
-private object NotYetStarter : SessionStarter {
-    override suspend fun join(found: ResolvedScreen, name: String, password: String?) =
-        throw UnsupportedOperationException("Found “${found.screen.name}” on ${found.theatre.name}. Joining comes in the next build.")
-
-    override suspend fun create(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String) =
-        throw UnsupportedOperationException("Creating screens comes in the next build.")
-}
-
-/** The app's root: the lobby for now; the screen comes with the session. */
+/** The app's root: the screen while in one, else the lobby. */
 @Composable
 fun KinoApp(app: KinoApplication) {
+    val controller: ScreenController = viewModel(factory = viewModelFactory { initializer { ScreenController(app) } })
     val lobby: LobbyViewModel = viewModel(
-        factory = viewModelFactory { initializer { LobbyViewModel(app.http, app.prefs, app.kinoDir, NotYetStarter) } },
+        factory = viewModelFactory { initializer { LobbyViewModel(app.http, app.prefs, app.kinoDir, controller) } },
     )
+    val session by controller.session.collectAsStateWithLifecycle()
+
+    // A screen that ends (kicked, closed, a reconnect that gave up) returns to the lobby with the reason (C-19.2).
+    LaunchedEffect(controller) { controller.ended.collect { lobby.showMessage(it) } }
+
+    val s = session
+    if (s != null) {
+        ScreenRoute(controller, s)
+        return
+    }
     val state by lobby.state.collectAsStateWithLifecycle()
     // The lobby refreshes every 15 s only while it is on screen (wiki Reference-Lobby-and-Screens §3.3).
     LifecycleResumeEffect(lobby) {

@@ -6,10 +6,13 @@ import java.util.TreeSet
 import kotlin.math.abs
 import kotlin.math.max
 
-/** A media file on this device. Its path never leaves the device; only name and duration are shared (§13.2). */
-data class LocalFile(val path: String, val duration: Double?) {
-    /** The part after the last '/' or '\' (as Path.GetFileName on Windows). */
-    val name: String get() = path.substring(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
+/**
+ * A media file on this device. Its path never leaves the device; only name and duration are shared (§13.2). On Android
+ * the path is a content:// address, which says nothing about the file's name: [displayName] gives it.
+ */
+data class LocalFile(val path: String, val duration: Double?, val displayName: String? = null) {
+    /** [displayName], else the part after the last '/' or '\' (as Path.GetFileName on Windows). */
+    val name: String get() = displayName ?: path.substring(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
 }
 
 /** How a viewer's file compares with the host's (§13.5). The host's file is the reference. */

@@ -826,9 +826,10 @@ class ScreenSession(
         /** Creates a screen on the theatre and joins it as host. */
         suspend fun create(
             api: TheatreApi, identity: DeviceIdentity, player: Playback, req: CreateScreenRequest, displayName: String,
+            localNow: () -> Double = { ClockSync.monotonicMs() },
         ): Pair<ScreenSession, CreateScreenResponse> {
             val created = api.createScreen(req)
-            val session = ScreenSession(player)
+            val session = ScreenSession(player, localNow = localNow)
             session.joinOrDispose(api, identity, created.code, created.screenId, displayName, password = null, claim = created.claim)
             return Pair(session, created)
         }
@@ -845,8 +846,9 @@ class ScreenSession(
         suspend fun joinResolved(
             api: TheatreApi, identity: DeviceIdentity, player: Playback, resolved: ResolveResponse, displayName: String,
             password: String? = null,
+            localNow: () -> Double = { ClockSync.monotonicMs() },
         ): ScreenSession {
-            val session = ScreenSession(player)
+            val session = ScreenSession(player, localNow = localNow)
             session.joinOrDispose(api, identity, resolved.code, resolved.screenId, displayName, password, claim = null)
             return session
         }

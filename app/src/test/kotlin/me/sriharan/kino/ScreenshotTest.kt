@@ -8,7 +8,15 @@ import me.sriharan.kino.core.net.TheatreLobby
 import me.sriharan.kino.core.net.TheatreProbe
 import me.sriharan.kino.core.protocol.LobbyScreen
 import me.sriharan.kino.core.protocol.TheatreInfo
+import me.sriharan.kino.core.media.LocalFile
+import me.sriharan.kino.core.protocol.ChatMessage
+import me.sriharan.kino.core.protocol.Item
+import me.sriharan.kino.core.protocol.ViewerInfo
+import me.sriharan.kino.core.sync.SyncZone
 import me.sriharan.kino.ui.lobby.LobbyActions
+import me.sriharan.kino.ui.screen.ScreenActions
+import me.sriharan.kino.ui.screen.ScreenUi
+import me.sriharan.kino.ui.screen.ScreenUiState
 import me.sriharan.kino.ui.lobby.LobbyScreen
 import me.sriharan.kino.ui.lobby.LobbyUiState
 import me.sriharan.kino.ui.theme.KinoTheme
@@ -73,4 +81,46 @@ class ScreenshotTest {
     @Test fun lobbyFull() = shot("lobby-full-dark", sample, dark = true)
 
     @Test fun lobbyMessage() = shot("lobby-message-dark", sample.copy(message = "No screen with code 7K3QXN."), dark = true)
+
+    // ---- The screen ------------------------------------------------------------------------------
+
+    private val ep1 = Item("i1", "local", "The Show S01E01.mkv", 1425.0)
+    private val ep2 = Item("i2", "local", "The Show S01E02.mkv", 1398.0)
+    private val ep3 = Item("i3", "url", "Trailer", 151.0, "https://example.com/trailer.mp4")
+    private val screenSample = ScreenUiState(
+        screenName = "Movie night", theatreName = "Aurora", code = "7K3QXM",
+        item = ep1, playlist = listOf(ep1, ep2, ep3),
+        mapping = mapOf("i1" to LocalFile("content://a", 1425.2, "The Show S01E01.mkv"), "i2" to LocalFile("content://b", 1301.0, "show-2.mp4")),
+        viewers = listOf(
+            ViewerInfo("v1", "Asha", "windows", isHost = true, rtt = 42.0),
+            ViewerInfo("v2", "Sam", "android", rtt = 61.0, permissions = listOf("playback.toggle")),
+            ViewerInfo("v3", "Lee", "web", rtt = 130.0, status = "catching", coHost = 1),
+        ),
+        selfId = "v2",
+        chat = listOf(
+            ChatMessage(1, 0.0, "system", text = "Sam joined"),
+            ChatMessage(2, 0.0, "text", "v1", "Asha", "Starting in a minute"),
+            ChatMessage(3, 0.0, "text", "v3", "Lee", "Ready when you are"),
+        ),
+        position = 754.0, duration = 1425.2, playing = true, zone = SyncZone.InSync, pingMs = 61.0, reconnecting = false,
+        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null, notice = null,
+    )
+    private val screenActions = ScreenActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    private fun screenShot(name: String, state: ScreenUiState, tab: Int = 1, dark: Boolean = true) {
+        compose.setContent { KinoTheme(dark = dark) { ScreenUi(state, screenActions, tab) {} } }
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test fun screenPlaylist() = screenShot("screen-playlist-dark", screenSample)
+
+    @Test fun screenPlaylistLight() = screenShot("screen-playlist-light", screenSample, dark = false)
+
+    @Test fun screenViewers() = screenShot("screen-viewers-dark", screenSample, tab = 0)
+
+    @Test fun screenChat() = screenShot("screen-chat-dark", screenSample, tab = 2)
+
+    @Test fun screenChooseCopy() = screenShot("screen-choose-copy-dark", screenSample.copy(mapping = emptyMap(), playing = false, zone = SyncZone.NoFile))
+
+    @Test fun screenEmpty() = screenShot("screen-empty-dark", screenSample.copy(item = null, playlist = emptyList(), playing = false, position = null, duration = null))
 }
