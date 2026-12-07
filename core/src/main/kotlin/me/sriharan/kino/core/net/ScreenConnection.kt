@@ -108,11 +108,15 @@ class ScreenConnection(http: OkHttpClient? = null) {
         }
     }
 
-    /** Sends `{"type", "data"}`; `data` defaults to `{}`. Does nothing unless open. Thread-safe (OkHttp queues it). */
-    fun send(type: String, data: JsonElement? = null) {
+    /**
+     * Sends `{"type", "data"}`; `data` defaults to `{}`. Does nothing unless open. Thread-safe (OkHttp queues it).
+     * [keepNulls]: `data`'s own null fields are sent, as the Windows client does for a dictionary (`roles.update`'s
+     * `"colour": null`, which clears it, where a missing colour leaves it unchanged); nested objects still leave theirs out.
+     */
+    fun send(type: String, data: JsonElement? = null, keepNulls: Boolean = false) {
         if (!isOpen) return
         if (type !in UNLOGGED) Diag.add("send", "$type ${Diag.short(data, 200)}")
-        ws?.send(encode(type, data))
+        ws?.send(encode(type, data, keepNulls))
     }
 
     /** Sends a @Serializable payload (nulls left out), as [send]. */
@@ -179,9 +183,18 @@ class ScreenConnection(http: OkHttpClient? = null) {
         /** Too frequent, or private: not logged. */
         private val UNLOGGED = setOf("ping", "chat.send", "chat.gif")
 
-        /** The frame text for one message: `{"type", "data"}`, `data` `{}` when null, nulls inside objects left out. */
-        fun encode(type: String, data: JsonElement?): String =
-            JsonObject(mapOf("type" to JsonPrimitive(type), "data" to (data?.let(::withoutNulls) ?: JsonObject(emptyMap())))).toString()
+        /**
+         * The frame text for one message: `{"type", "data"}`, `data` `{}` when null, nulls inside objects left out
+         * (except `data`'s own with [keepNulls], see [send]).
+         */
+        fun encode(type: String, data: JsonElement?, keepNulls: Boolean = false): String {
+            val body = when {
+                data == null -> JsonObject(emptyMap())
+                keepNulls && data is JsonObject -> JsonObject(data.mapValues { (_, v) -> if (v is JsonNull) v else withoutNulls(v) })
+                else -> withoutNulls(data)
+            }
+            return JsonObject(mapOf("type" to JsonPrimitive(type), "data" to body)).toString()
+        }
 
         /** As System.Text.Json's WhenWritingNull for the anonymous objects the Windows client sends. */
         private fun withoutNulls(e: JsonElement): JsonElement = when (e) {

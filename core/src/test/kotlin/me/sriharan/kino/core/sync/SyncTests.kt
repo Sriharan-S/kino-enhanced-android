@@ -1,5 +1,6 @@
 package me.sriharan.kino.core.sync
 
+import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.protocol.Anchor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -350,4 +351,17 @@ class RttJumpTests {
     }
 }
 
-// TickGapTests (ScreenSession.EngineStep / ScreenSession.GapMs) belong with the screen session, which is not ported yet.
+class TickGapTests {
+    @Test
+    fun `engine step is capped at one second`() {
+        for ((elapsedMs, step) in listOf(
+            250.0 to 0.25,
+            1000.0 to 1.0,
+            10_000.0 to 1.0, // a sleep: one capped step, not ten seconds of correction at once
+            -5.0 to 0.0, // the clock went backwards
+        )) assertEqualRounded(step, ScreenSession.engineStep(elapsedMs), 6)
+    }
+
+    @Test
+    fun `a gap is the same as on the web`() = assertEquals(3000.0, ScreenSession.GAP_MS, 0.0)
+}

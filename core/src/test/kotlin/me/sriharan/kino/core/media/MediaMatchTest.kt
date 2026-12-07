@@ -1,6 +1,10 @@
 package me.sriharan.kino.core.media
 
+import me.sriharan.kino.core.protocol.Anchor
 import me.sriharan.kino.core.protocol.Item
+import me.sriharan.kino.core.sync.SimHarness
+import me.sriharan.kino.core.sync.SyncZone
+import me.sriharan.kino.core.sync.assertInRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,5 +92,55 @@ class MediaMatchTest {
         val names = listOf("EP 10.mkv", "ep 2.mkv", "EP 1.mkv", "Extra.mkv", "EP 02b.mkv")
         val sorted = names.sortedWith(MediaMatch.naturalComparer)
         assertEquals(listOf("EP 1.mkv", "ep 2.mkv", "EP 02b.mkv", "EP 10.mkv", "Extra.mkv"), sorted)
+    }
+}
+
+class PlaylistEngineTests {
+    private fun playing(item: String, position: Double, atMs: Double, seq: Long) = Anchor(item, "playing", position, 1.0, atMs, seq)
+
+    @Test
+    fun holds_while_the_current_item_has_no_file_loaded() {
+        val h = SimHarness()
+        h.engine.requireLoadedItem = true
+        h.engine.loadedItemId = "i1"
+        h.player.pos = 50.0; h.player.paused = false
+
+        h.engine.applyAnchor(playing("i2", 0.0, h.theatreMs, 1))
+        h.run(1.0)
+        assertEquals(SyncZone.NoFile, h.engine.status.zone)
+        assertTrue(h.player.paused) // the previous file doesn't keep playing
+        assertEquals(0, h.player.seeks) // and isn't dragged to the new item's timeline
+
+        h.engine.loadedItemId = "i2" // new file is in
+        h.player.pos = 0.0
+        h.run(3.0)
+        assertFalse(h.player.paused)
+        assertInRange(h.trueDrift, -0.25, 0.25)
+    }
+
+    @Test
+    fun a_shorter_copy_waits_at_its_end_without_seek_loops() {
+        val h = SimHarness()
+        h.player.length = 95.0 // host's file is longer
+        h.player.pos = 90.0; h.player.paused = false
+        h.engine.applyAnchor(playing("i1", 90.0, h.theatreMs, 1))
+
+        h.run(15.0)
+
+        assertEquals(SyncZone.Waiting, h.engine.status.zone)
+        assertTrue(h.player.paused)
+        assertEquals(0, h.player.seeks)
+    }
+
+    @Test
+    fun a_shorter_copy_waits_at_its_end() {
+        val h = SimHarness()
+        h.player.length = 100.0
+        h.player.pos = 98.0; h.player.paused = false
+        h.engine.applyAnchor(playing("i1", 98.0, h.theatreMs, 1))
+
+        h.run(6.0) // the theatre would advance at 100 s; until then this player just waits
+
+        assertEquals(SyncZone.Waiting, h.engine.status.zone)
     }
 }
