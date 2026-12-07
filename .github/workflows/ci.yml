@@ -40,6 +40,9 @@ jobs:
           name: kino-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+      - name: Failed tests as annotations
+        if: failure()
+        run: node tools/report-test-failures.mjs core/build/test-results/test app/build/test-results/testDebugUnitTest
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -112,5 +115,8 @@ jobs:
           KINO_LIVE_THEATRE: http://127.0.0.1:8787
           KINO_PROTOCOL_DIR: ${{ github.workspace }}/_kino/protocol
         run: ./gradlew :core:test --console=plain
+      - name: Failed tests as annotations
+        if: failure()
+        run: node tools/report-test-failures.mjs core/build/test-results/test
       - if: failure()
         run: cat _kino/theatre/wrangler.log || true
