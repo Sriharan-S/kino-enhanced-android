@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat-*"] # feature branches too: each is tested before it is merged
   pull_request:
 
 permissions:
