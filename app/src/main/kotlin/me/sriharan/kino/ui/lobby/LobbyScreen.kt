@@ -68,6 +68,7 @@ import me.sriharan.kino.core.lobby.TheatreStatus
 import me.sriharan.kino.core.lobby.VisibilityFilter
 import me.sriharan.kino.ui.KinoIcons
 import me.sriharan.kino.ui.theme.LocalKinoColors
+import me.sriharan.kino.update.UpdateUiState
 import kotlin.math.roundToInt
 
 /** Actions the lobby screen asks for. */
@@ -85,7 +86,12 @@ class LobbyActions(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LobbyScreen(state: LobbyUiState, actions: LobbyActions) {
+fun LobbyScreen(
+    state: LobbyUiState,
+    actions: LobbyActions,
+    updates: UpdateUiState = UpdateUiState(),
+    updateActions: UpdateActions = UpdateActions(),
+) {
     var nameDialog by rememberSaveable { mutableStateOf(false) }
     var createDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -114,6 +120,7 @@ fun LobbyScreen(state: LobbyUiState, actions: LobbyActions) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { Headline() }
+            updates.notice?.let { notice -> item { UpdateNoticeCard(notice, updateActions) } }
             state.message?.let { msg -> item { MessageCard(msg, actions.dismissMessage) } }
             item { StartCard(enabled = state.theatres != null) { createDialog = true } }
             item { JoinCard(enabled = state.theatres != null, onJoin = actions.join) }
@@ -128,12 +135,14 @@ fun LobbyScreen(state: LobbyUiState, actions: LobbyActions) {
                 else -> items(entries, key = { it.key }) { e -> ScreenRow(e) { actions.joinEntry(e) } }
             }
             item {
-                Text(
-                    "Kino syncs playback only; video never leaves your device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                Column(Modifier.padding(top = 8.dp)) {
+                    Text(
+                        "Kino syncs playback only; video never leaves your device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (updates.current.isNotEmpty()) VersionFooter(updates, updateActions.check)
+                }
             }
         }
     }
@@ -142,6 +151,8 @@ fun LobbyScreen(state: LobbyUiState, actions: LobbyActions) {
     if (createDialog) CreateDialog(state, onCreate = { actions.create(it); createDialog = false }, onDismiss = { createDialog = false })
     state.password?.let { PasswordDialog(it, actions.submitPassword, actions.cancelPassword) }
     state.busy?.let { BusyDialog(it) }
+    // The update dialog shows only here, in the lobby (never in a screen), and not over a join in progress.
+    if (state.busy == null) updates.dialog?.let { UpdateDialogUi(it, updateActions) }
 }
 
 @Composable
