@@ -156,6 +156,7 @@ class YouTubePlayer(private val context: Context) : Playback {
         val id = current ?: return
         command("controls", "on" to on, "id" to id, "at" to (clock.position ?: 0.0), "playing" to clock.wantPlay)
         pageReady = false // the page posts `ready` again once rebuilt
+        awaitingState = true // then cues or loads the video itself: no seek or play until it says so
     }
 
     fun destroy() {
@@ -304,6 +305,10 @@ class YouTubePlayer(private val context: Context) : Playback {
     private fun command(cmd: String, vararg fields: Pair<String, Any>) {
         val r = reply ?: return
         if (!pageReady && cmd != "controls") return // the page ignores commands until its player is ready
+        // Until the player reports a state for the video just loaded (or rebuilt with YouTube's controls), a seek or
+        // play reaches a player with no video: YouTube answers error 2 (the web's bug, fixed there in e60c4de). The
+        // engine asks again on its next step.
+        if (awaitingState && (cmd == "seek" || cmd == "play" || cmd == "pause")) return
         val o = JSONObject().put("cmd", cmd)
         for ((k, v) in fields) o.put(k, v)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) r.postMessage(o.toString())

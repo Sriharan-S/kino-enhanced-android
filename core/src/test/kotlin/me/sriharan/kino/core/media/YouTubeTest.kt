@@ -73,11 +73,14 @@ class YouTubeTest {
     fun youtube_settings_have_no_rate_correction() {
         val h = SimHarness(SyncSettings.YouTube)
         h.player.pos = 9.0
-        h.player.paused = false // 1 s behind: inside YouTube's tolerance band
+        h.player.paused = false // 1 s behind: under the hard seek, over the correction threshold
         h.engine.applyAnchor(Anchor("i1", "playing", 10.0, 1.0, h.theatreMs, 1))
-        h.run(10.0)
-        h.player.speedHistory.forEach { assertEquals(1.0, it, 0.0) }
+        h.run(5.0)
+        h.player.speedHistory.forEach { assertEquals(1.0, it, 0.0) } // speed never bends for YouTube
         assertEquals(0, h.player.seeks)
+        h.run(5.0) // held past stuckSeekMs (6 s): one seek closes it
+        assertEquals(1, h.player.seeks)
+        h.player.speedHistory.forEach { assertEquals(1.0, it, 0.0) }
 
         h.player.seek(h.player.pos - 3) // now 4 s behind: past 1.5 s, so it seeks
         h.run(4.0)

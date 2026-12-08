@@ -115,6 +115,41 @@ class SyncEngineTests {
     private fun playing(position: Double, atMs: Double, seq: Long = 1) = Anchor("i1", "playing", position, 1.0, atMs, seq)
 
     @Test
+    fun youtube_drift_between_0_5_and_1_5_s_gets_one_seek_after_6_s() {
+        val h = SimHarness(SyncSettings.YouTube)
+        h.player.pos = 19.1; h.player.paused = false; h.player.seekLatency = 0.5 // 0.9 s behind
+        h.engine.applyAnchor(playing(20.0, h.theatreMs))
+
+        h.run(5.0)
+        assertEquals(0, h.player.seeks) // not yet
+        h.run(10.0)
+        assertEquals(1, h.player.seeks)
+        h.player.speedHistory.forEach { assertEquals(1.0, it, 0.0) }
+        h.run(20.0)
+        assertEquals(1, h.player.seeks) // once, not a loop
+        assertInRange(h.trueDrift, -SyncSettings.YouTube.enterCorrection, SyncSettings.YouTube.enterCorrection)
+    }
+
+    @Test
+    fun youtube_drift_under_0_5_s_is_left_alone() {
+        val h = SimHarness(SyncSettings.YouTube)
+        h.player.pos = 19.6; h.player.paused = false
+        h.engine.applyAnchor(playing(20.0, h.theatreMs))
+        h.run(30.0)
+        assertEquals(0, h.player.seeks)
+    }
+
+    @Test
+    fun files_never_stuck_seek_a_drift_under_the_hard_seek() {
+        assertEquals(0.0, SyncSettings.Default.stuckSeekMs, 0.0)
+        val h = SimHarness()
+        h.player.pos = 19.1; h.player.paused = false
+        h.engine.applyAnchor(playing(20.0, h.theatreMs))
+        h.run(30.0)
+        assertEquals(0, h.player.seeks)
+    }
+
+    @Test
     fun `viewer behind by 1,5 s catches up with rate only`() {
         val h = SimHarness()
         h.player.pos = 8.5; h.player.paused = false

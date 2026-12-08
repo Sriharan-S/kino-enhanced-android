@@ -25,6 +25,12 @@ data class SyncSettings(
     val pausedSeekTolerance: Double = 0.05,
     val minHardSeekInterval: Duration = 5.seconds,
     val initialSeekLatency: Double = 0.3,
+    /**
+     * When speed can't change ([maxDeviation] 0: YouTube), a drift of at least [enterCorrection] held this long is
+     * closed with one seek (subject to [minHardSeekInterval]). Zero = off: rate correction closes it (Windows'
+     * `StuckSeek`, wiki Reference-Sync §12).
+     */
+    val stuckSeekMs: Double = 0.0,
 
     // Rate controller
     /** ±5 %. */
@@ -42,7 +48,8 @@ data class SyncSettings(
 
         /**
          * YouTube items (spec §14.13): the IFrame API only offers coarse playback rates (0.25 steps), so there is no rate
-         * correction. Up to 0.5 s is fine; beyond 1.5 s a seek fixes it. Its clock is coarser too, so the host re-anchors later.
+         * correction. Up to 0.5 s is fine; beyond 1.5 s a seek fixes it, and so does a drift over 0.5 s that lasts 6 s
+         * ([stuckSeekMs]). Its clock is coarser too, so the host re-anchors later.
          */
         @JvmField
         val YouTube = SyncSettings(
@@ -52,6 +59,7 @@ data class SyncSettings(
             maxDeviation = 0.0,
             pausedSeekTolerance = 0.25,
             initialSeekLatency = 0.5,
+            stuckSeekMs = 6000.0,
         )
 
         const val OFFSET_REPLACE_THRESHOLD_MS = 100.0

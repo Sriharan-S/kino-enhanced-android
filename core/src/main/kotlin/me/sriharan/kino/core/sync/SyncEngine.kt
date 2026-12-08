@@ -59,6 +59,7 @@ class SyncEngine(
     private var calibrateAfterSeek = false
     private var checkJump = false // first playing step after a new anchor: obey a big jump at once
     private val seekLatencies = ArrayDeque<Double>()
+    private var offSince: Double? = null // since when (local ms) the median drift has been at least enterCorrection
 
     /**
      * When false, anchors are stored but not acted on. A session keeps this off until its clock is synced, so an
@@ -77,6 +78,7 @@ class SyncEngine(
                 s = value
                 rateCtl = RateController(value)
                 drifts.clear()
+                offSince = null
             }
         }
 
@@ -251,6 +253,15 @@ class SyncEngine(
             return SyncStatus(SyncZone.Seeking, drift, 1.0, seekLatency)
         }
 
+        // ---- Speed can't close it (YouTube): a drift that stays over the correction threshold gets one seek.
+        if (s.stuckSeekMs > 0 && abs(drift) >= s.enterCorrection) {
+            val since = offSince ?: local.also { offSince = it }
+            if (local - since >= s.stuckSeekMs && local - lastHardSeek > s.minHardSeekInterval.toDouble(DurationUnit.MILLISECONDS))
+                return hardSeek(expected, drift, local)
+        } else {
+            offSince = null
+        }
+
         val rate = rateCtl.update(drift, dt)
         if (abs(rate - appliedSpeed) >= s.minRateStep || (rate == 1.0 && appliedSpeed != 1.0)) {
             player.setSpeed(rate)
@@ -271,6 +282,7 @@ class SyncEngine(
     private fun disrupt(local: Double) {
         lastDisruption = local
         drifts.clear()
+        offSince = null
     }
 
     private fun resetRate() {
