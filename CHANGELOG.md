@@ -21,6 +21,14 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 - **In the background:** while you are in a screen, Kino keeps playing and in sync with the app in the background, and
   a media notification shows what plays and in which screen, with previous, play/pause and next (through the screen,
   with your permissions). A call or another app's sound mutes Kino here and unmutes it after, without pausing anyone.
+- **Chat:** messages with times and GIFs, reactions over the video, pop-ups while the chat isn't in view (with an
+  unread count), GIF search with your own GIPHY key, and muting or hiding someone only for you.
+- **Subtitles, audio and picture:** embedded, your own and shared subtitles (share yours, timing and look), the audio
+  track, zoom, aspect and fit (for all files or one), your personal sync offset, Kino's own volume with boost, and the
+  sync details over the video (off by default).
+- **People and the screen:** the viewers list with what you may do to each (co-host, host, roles, permissions, mute,
+  kick, ban), roles and overrides, screen settings, ready checks and "wait for everyone", and playlist row actions.
+- **Releases:** one APK per processor type, signed, published on GitHub with checksums.
 - **Fixed while porting (as in Kino for Windows and on the web):** a drop in the second after joining now reconnects; a
   refused reconnect ends the screen once; one clock-sync round at a time; leaving switches the sync engine off.
 - **Core, ported from Kino for Windows with its tests:** the protocol v1 types and permissions; clock sync, the rate
