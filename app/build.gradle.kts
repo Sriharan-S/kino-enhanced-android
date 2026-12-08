@@ -1,3 +1,15 @@
+import com.android.build.api.variant.FilterConfiguration
+
+// The one place the app's version lives (gradle.properties: kinoVersion=MAJOR.MINOR.PATCH, optionally -beta.N).
+// Releases are tagged v<version>; the release workflow refuses a tag that doesn't match.
+val kinoVersion = providers.gradleProperty("kinoVersion").get()
+val versionParts = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(kinoVersion)!!.groupValues.drop(1).map { it.toInt() }
+val baseVersionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+
+// Release APKs, one per processor type (as Windows has one installer per architecture); debug stays one APK.
+val abis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+val buildingRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -14,13 +26,36 @@ android {
         applicationId = "me.sriharan.kino"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = baseVersionCode * 10
+        versionName = kinoVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Signed only when CI provides the key (GitHub secrets, see the release workflow); otherwise the release is unsigned.
+    val keystore = System.getenv("KINO_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = keystore
+                storePassword = System.getenv("KINO_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KINO_KEY_ALIAS")
+                keyPassword = System.getenv("KINO_KEY_PASSWORD")
+            }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = buildingRelease
+            reset()
+            include(*abis.toTypedArray())
+            isUniversalApk = false
+        }
     }
 
     buildTypes {
         release {
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -39,6 +74,17 @@ android {
 }
 
 kotlin { jvmToolchain(21) }
+
+// Each processor type's APK gets its own version code (base × 10 + its place in [abis] + 1), so a phone always takes
+// the update for its own type.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.find { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+            if (abi != null) output.versionCode.set(baseVersionCode * 10 + abis.indexOf(abi) + 1)
+        }
+    }
+}
 
 // Screenshot tests (ScreenshotTest) write PNGs to app/build/screenshots; Roborazzi records only when asked.
 tasks.withType<Test>().configureEach {
