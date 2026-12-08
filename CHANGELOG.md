@@ -3,6 +3,12 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## Unreleased
+
+- **Add a link:** **Add a link…** in the Playlist tab, and on the video when nothing plays, takes a YouTube video or a
+  direct video link (MP4, WebM…). **Add** puts it at the end; **Open now** plays it next (as on the web). YouTube videos
+  get their titles; it needs the screen's "Add YouTube / links" permission.
+
 ## 0.1.1 — 2026-12-08
 
 YouTube on Android, and GIF search without a key of your own. Tested in CI (unit and screenshot tests, an emulator,
