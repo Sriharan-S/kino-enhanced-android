@@ -25,7 +25,8 @@ data class ChatUiState(
     val reactions: List<FloatingReaction> = emptyList(),
     /** A red line under the reactions after a chat action fails (web, §12.3). */
     val notice: String? = null,
-    val hasGifKey: Boolean = false,
+    /** This build has a GIPHY key: the GIF button shows (§5). Without one, pasted and received GIFs still work. */
+    val gifSearch: Boolean = true,
     /** Null while the picker is closed. */
     val gifs: GifPickerState? = null,
     /** Times as the phone's 12/24-hour setting says (the web follows the locale, §2.6). */
@@ -38,13 +39,12 @@ data class ChatPop(val key: Long, val message: ChatMessage)
 /** A reaction in flight; [spot] (0–1) picks where along the bottom of the video it rises. */
 data class FloatingReaction(val key: Long, val reaction: Reaction, val spot: Float)
 
-/** The GIF picker (§5.2). [message] is "No GIFs found." or an error; [keyRejected] opens the key form again. */
+/** The GIF picker (§5.2). [message] is "No GIFs found." or an error. */
 data class GifPickerState(
     val query: String = "",
     val loading: Boolean = false,
     val results: List<GifResult> = emptyList(),
     val message: String? = null,
-    val keyRejected: Boolean = false,
 )
 
 /** What the chat can do. Every one has a default, so screens and tests pass only what they use. */
@@ -61,7 +61,5 @@ class ChatActions(
     val openGifs: () -> Unit = {},
     val closeGifs: () -> Unit = {},
     val searchGifs: (String) -> Unit = {},
-    val saveGifKey: (String) -> Unit = {},
-    val removeGifKey: () -> Unit = {},
     val sendGif: (Gif) -> Unit = {},
 )

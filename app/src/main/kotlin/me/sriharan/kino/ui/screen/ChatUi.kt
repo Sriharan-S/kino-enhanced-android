@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,14 +25,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,16 +54,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -183,7 +179,7 @@ internal fun ChatTab(state: ScreenUiState, actions: ScreenActions) {
             Text(it, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         // The picker lies where the reaction bar is, as the web's card covers the bottom of the panel (§3.1).
-        if (chat.gifs != null) GifPicker(chat, chat.gifs, ca) else ReactionBar(chat, ca)
+        if (chat.gifs != null && chat.gifSearch) GifPicker(chat.gifs, ca) else ReactionBar(chat, ca)
         val allowed = chat.canSend && !chat.muted
         val gifsAllowed = chat.canGif && !chat.muted
         val cleaned = ChatRules.clean(text)
@@ -195,8 +191,13 @@ internal fun ChatTab(state: ScreenUiState, actions: ScreenActions) {
             }
         }
         Row(Modifier.padding(start = 4.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (chat.gifs == null) ca.openGifs() else ca.closeGifs() }, enabled = gifsAllowed) {
-                Icon(KinoIcons.gif, if (gifsAllowed) "Send a GIF" else "You can't send GIFs here")
+            // No GIF search without the build's GIPHY key; the message box keeps its place (12 dp, as without it).
+            if (chat.gifSearch) {
+                IconButton(onClick = { if (chat.gifs == null) ca.openGifs() else ca.closeGifs() }, enabled = gifsAllowed) {
+                    Icon(KinoIcons.gif, if (gifsAllowed) "Send a GIF" else "You can't send GIFs here")
+                }
+            } else {
+                Spacer(Modifier.width(8.dp))
             }
             TextField(
                 value = text,
@@ -315,11 +316,9 @@ private fun ReactionBar(chat: ChatUiState, ca: ChatActions) {
     }
 }
 
-/** The GIF picker (§5.2): the key form until a key is saved, then search with the results in three columns. */
+/** The GIF picker (§5.2): search, with the results in three columns. */
 @Composable
-private fun GifPicker(chat: ChatUiState, g: GifPickerState, ca: ChatActions) {
-    var editingKey by rememberSaveable { mutableStateOf(false) }
-    val showKey = !chat.hasGifKey || g.keyRejected || editingKey
+private fun GifPicker(g: GifPickerState, ca: ChatActions) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(16.dp),
@@ -329,46 +328,10 @@ private fun GifPicker(chat: ChatUiState, g: GifPickerState, ca: ChatActions) {
         Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("GIFs", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                if (chat.hasGifKey && !showKey) TextButton(onClick = { editingKey = true }) { Text("API key") }
                 IconButton(onClick = ca.closeGifs) { Icon(KinoIcons.close, "Close") }
             }
-            Column(Modifier.padding(end = 8.dp)) {
-                if (showKey) {
-                    GifKeyForm(chat.hasGifKey, if (g.keyRejected) g.message else null, ca) { editingKey = false }
-                } else {
-                    GifSearch(g, ca)
-                }
-            }
+            Column(Modifier.padding(end = 8.dp)) { GifSearch(g, ca) }
         }
-    }
-}
-
-@Composable
-private fun GifKeyForm(hasKey: Boolean, error: String?, ca: ChatActions, done: () -> Unit) {
-    var key by rememberSaveable { mutableStateOf("") }
-    val link = MaterialTheme.colorScheme.primary
-    Text(
-        buildAnnotatedString {
-            append("GIF search uses GIPHY with your own free API key (from ")
-            withLink(LinkAnnotation.Url("https://developers.giphy.com/dashboard/", TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) {
-                append("developers.giphy.com")
-            }
-            append("). It is stored only on this device. Pasting a GIPHY or Tenor GIF link into chat works without a key.")
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    error?.let { Text(it, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-    OutlinedTextField(
-        value = key,
-        onValueChange = { key = it },
-        placeholder = { Text("GIPHY API key") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-    )
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-        if (hasKey) TextButton(onClick = { ca.removeGifKey(); key = ""; done() }) { Text("Remove key") }
-        Button(onClick = { ca.saveGifKey(key); key = ""; done() }, enabled = key.isNotBlank(), modifier = Modifier.padding(start = 8.dp)) { Text("Save") }
     }
 }
 

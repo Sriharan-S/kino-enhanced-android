@@ -5,6 +5,7 @@ name: Release
 # Stable versions become "Latest"; versions with a suffix (v0.2.0-beta.1) are published as pre-releases.
 # The APKs are signed with the release key from the repository's secrets (ANDROID_KEYSTORE_BASE64,
 # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD); without them the release is refused.
+# GIPHY_API_KEY (optional) is built in for GIF search; without it the release has no GIF search.
 on:
   push:
     tags: ["v*"]
@@ -51,7 +52,11 @@ jobs:
           KINO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KINO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KINO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease --console=plain
+          # GIF search's key, built into the app (owner decision 2026-12-08); without it the release has no GIF search
+          KINO_GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+        run: |
+          if [ -z "$KINO_GIPHY_API_KEY" ]; then echo "::warning::No GIPHY_API_KEY secret: this release has no GIF search"; fi
+          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease --console=plain
       - name: Name the APKs and checksum them
         env:
           VERSION: ${{ steps.version.outputs.version }}

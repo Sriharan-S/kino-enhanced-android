@@ -33,16 +33,20 @@ import kotlin.random.Random
  * The chat of one live screen beyond its message list (wiki Reference-Chat-and-Notices §2–§8, §12.3): sending, the
  * unread count, pop-ups and reactions over the video, muting or hiding people on this device, the in-chat notice and
  * GIF search. Lives as long as the session; [run] collects it while the screen is shown.
+ *
+ * [giphyKey] is the build's GIPHY key (`BuildConfig.GIPHY_API_KEY`, from the `GIPHY_API_KEY` repository secret);
+ * without one there is no GIF search, and pasted or received GIFs work as ever.
  */
 class ChatModel(
     private val s: ScreenSession,
     private val prefs: ChatPrefs,
     private val http: OkHttpClient,
     private val scope: CoroutineScope,
+    private val giphyKey: String?,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val screenId = s.screenId
-    private val _state = MutableStateFlow(ChatUiState(quiet = prefs.quiet.forScreen(screenId), hasGifKey = prefs.giphyKey != null))
+    private val _state = MutableStateFlow(ChatUiState(quiet = prefs.quiet.forScreen(screenId), gifSearch = !giphyKey.isNullOrBlank()))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var inView = false
@@ -60,8 +64,6 @@ class ChatModel(
         openGifs = ::openGifs,
         closeGifs = ::closeGifs,
         searchGifs = ::searchGifs,
-        saveGifKey = ::saveGifKey,
-        removeGifKey = ::removeGifKey,
         sendGif = ::sendGif,
     )
 
@@ -184,7 +186,7 @@ class ChatModel(
 
     private fun openGifs() {
         _state.update { it.copy(gifs = GifPickerState()) }
-        if (prefs.giphyKey != null) load("", debounce = false)
+        load("", debounce = false)
     }
 
     private fun closeGifs() {
@@ -198,22 +200,9 @@ class ChatModel(
         load(query, debounce = query.isNotBlank())
     }
 
-    private fun saveGifKey(key: String) {
-        if (key.isBlank()) return
-        prefs.giphyKey = key
-        _state.update { it.copy(hasGifKey = true, gifs = (it.gifs ?: GifPickerState()).copy(keyRejected = false, message = null)) }
-        load(_state.value.gifs?.query ?: "", debounce = false)
-    }
-
-    private fun removeGifKey() {
-        prefs.giphyKey = null
-        gifJob?.cancel()
-        _state.update { it.copy(hasGifKey = false, gifs = it.gifs?.let { g -> GifPickerState(query = g.query) }) }
-    }
-
     private fun load(query: String, debounce: Boolean) {
         gifJob?.cancel()
-        val key = prefs.giphyKey ?: return
+        val key = giphyKey?.takeIf { it.isNotBlank() } ?: return
         gifJob = scope.launch {
             if (debounce) delay(350)
             setGifs { it.copy(loading = true, message = null) }
@@ -221,7 +210,8 @@ class ChatModel(
                 val results = GiphyClient(key, http).find(query)
                 GifPickerState(query, false, results, if (results.isEmpty()) "No GIFs found." else null)
             } catch (_: GiphyKeyRejectedException) {
-                GifPickerState(query, false, emptyList(), "GIPHY didn't accept that API key.", keyRejected = true)
+                // The build's key, so nothing the user can fix: as a failed search (§5.2).
+                GifPickerState(query, false, emptyList(), UNAVAILABLE)
             } catch (e: HttpStatusException) {
                 GifPickerState(query, false, emptyList(), "GIPHY search failed (${e.status}).")
             } catch (_: IOException) {
@@ -240,5 +230,8 @@ class ChatModel(
     private companion object {
         /** Windows' text for a network, timeout or JSON failure (§5.2). */
         const val COULD_NOT_REACH = "Couldn't reach GIPHY. You can paste a GIF link into the message box instead."
+
+        /** GIPHY refused the build's key. */
+        const val UNAVAILABLE = "GIF search isn't available right now. You can paste a GIF link into the message box instead."
     }
 }

@@ -29,6 +29,10 @@ android {
         versionCode = baseVersionCode * 10
         versionName = kinoVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // GIF search's GIPHY key comes with the build, from the GIPHY_API_KEY repository secret (CI passes it as
+        // KINO_GIPHY_API_KEY; owner decision 2026-12-08). Without it (local and fork builds) there is no GIF search.
+        val giphyKey = System.getenv("KINO_GIPHY_API_KEY").orEmpty().trim()
+        buildConfigField("String", "GIPHY_API_KEY", "\"" + giphyKey.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
     }
 
     // Signed only when CI provides the key (GitHub secrets, see the release workflow); otherwise the release is unsigned.
@@ -67,7 +71,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     // JVM tests render Compose screens with Robolectric (native graphics) for the screenshot tests.
     testOptions { unitTests.isIncludeAndroidResources = true }

@@ -3,6 +3,12 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## Unreleased
+
+- **GIF search needs no key of your own:** Kino comes with its own GIPHY key, so the "GIPHY API key" form is gone and a
+  key you saved before is forgotten. Builds without a key (your own, say) have no GIF button; pasting a GIF link and
+  seeing others' GIFs work as before.
+
 ## 0.1.0 — 2026-12-08
 
 The first Kino for Android. It has been tested in CI (unit and screenshot tests, an emulator, a live theatre), not yet

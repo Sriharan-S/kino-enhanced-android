@@ -32,6 +32,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.launch
+import me.sriharan.kino.BuildConfig
 import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.InviteLink
 import me.sriharan.kino.core.ScreenSession
@@ -105,7 +106,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val context = LocalContext.current
     val activity = context as? Activity
     // Chat beyond the messages (pop-ups, reactions, unread, mute and hide here, GIFs), for as long as this session lasts.
-    val chatModel = remember(s) { ChatModel(s, ChatPrefs(context), (context.applicationContext as KinoApplication).http, scope) }
+    val chatModel = remember(s) { ChatModel(s, ChatPrefs(context), (context.applicationContext as KinoApplication).http, scope, BuildConfig.GIPHY_API_KEY) }
     LaunchedEffect(chatModel) { chatModel.run() }
     val chatUi by chatModel.state.collectAsStateWithLifecycle()
     val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE

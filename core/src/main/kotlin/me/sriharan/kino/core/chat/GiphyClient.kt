@@ -21,7 +21,8 @@ class GiphyKeyRejectedException(val status: Int) : IOException("GIPHY didn't acc
 
 /**
  * GIF search via the GIPHY API, called directly by the client: GIF traffic never touches the theatre (spec §18, §20;
- * wiki Reference-Chat-and-Notices §5). Needs the user's own free GIPHY API key. Port of the Windows `GiphyClient`.
+ * wiki Reference-Chat-and-Notices §5). The key is the build's (the app's `BuildConfig.GIPHY_API_KEY`); it never goes into
+ * a log or an error message. Port of the Windows `GiphyClient`.
  *
  * Throws [GiphyKeyRejectedException] for 401/403, [HttpStatusException] for any other failing status, [IOException]
  * when GIPHY can't be reached and `SerializationException` (an [IllegalArgumentException]) for a body it can't read.

@@ -136,13 +136,15 @@ class ChatScreenshotTest {
         GifResult("https://media.giphy.com/media/p$it/100w.gif", Gif("https://media.giphy.com/media/g$it/200.gif", 356, 200, "GIF $it"))
     }
 
-    @Test fun gifPicker() = shot("chat-gif-picker-dark", chat(ChatUiState(hasGifKey = true, gifs = GifPickerState(query = "popcorn", results = results))))
+    @Test fun gifPicker() = shot("chat-gif-picker-dark", chat(ChatUiState(gifs = GifPickerState(query = "popcorn", results = results))))
 
-    @Test fun gifKey() = shot("chat-gif-key-dark", chat(ChatUiState(hasGifKey = false, gifs = GifPickerState())))
+    /** A build without a GIPHY key: no GIF button; the message box keeps its place. */
+    @Test fun noGifSearch() = shot("chat-no-gif-search-dark", chat(ChatUiState(gifSearch = false)))
 
-    @Test fun gifKeyRejected() = shot(
-        "chat-gif-key-rejected-dark",
-        chat(ChatUiState(hasGifKey = true, gifs = GifPickerState(message = "GIPHY didn't accept that API key.", keyRejected = true))),
+    /** GIPHY refused the build's key: a failed search, not a form. */
+    @Test fun gifUnavailable() = shot(
+        "chat-gif-unavailable-dark",
+        chat(ChatUiState(gifs = GifPickerState(message = "GIF search isn't available right now. You can paste a GIF link into the message box instead."))),
     )
 
     // ---- Over the video ----------------------------------------------------------------------
