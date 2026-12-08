@@ -128,6 +128,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val duration = if (youTube) ytDuration else mpvDuration
     val error = if (youTube) ytError else mpvError
     val notice by controller.notice.collectAsStateWithLifecycle()
+    val resumeOffer by controller.resumeOffer.collectAsStateWithLifecycle()
     val media by controller.media.ui.collectAsStateWithLifecycle()
     // Any file: subtitle files rarely have a MIME type the picker knows; the extension is checked after (§1.2).
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -242,6 +243,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         canSeek = s.can(Permissions.PLAYBACK_SEEK),
         canAdd = s.can(Permissions.PLAYLIST_ADD),
         canAddLink = s.can(Permissions.PLAYLIST_ADD_EXTERNAL),
+        resumeOffer = resumeOffer,
         canChat = s.can(Permissions.CHAT_SEND) && self?.muted != true,
         error = error,
         notice = notice,
@@ -279,6 +281,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             },
             invite = { inviting = true },
             addLink = { addingLink = true },
+            resumeFrom = controller::resumeFromOffer,
+            dismissResume = controller::dismissResumeOffer,
             chat = chatModel.actions,
             media = MediaActions(
                 chooseSubtitle = m::chooseSubtitle,

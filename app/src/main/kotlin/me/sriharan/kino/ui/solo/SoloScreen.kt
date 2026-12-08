@@ -1,0 +1,180 @@
+package me.sriharan.kino.ui.solo
+
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.sriharan.kino.core.media.Solo
+import me.sriharan.kino.ui.KinoIcons
+import me.sriharan.kino.ui.screen.ScreenController
+import me.sriharan.kino.ui.screen.VideoSurface
+import me.sriharan.kino.ui.screen.clock
+
+/** What the player alone shows (wiki Reference-Playlist-and-Media §15, Reference-Player-Layout "alone"). */
+data class SoloUiState(
+    val title: String,
+    val position: Double?,
+    val duration: Double?,
+    val playing: Boolean,
+    val error: String? = null,
+    val resumedAt: Double? = null,
+    val landscape: Boolean = false,
+)
+
+class SoloActions(
+    val toggle: () -> Unit = {},
+    val seekTo: (Double) -> Unit = {},
+    val seekBy: (Double) -> Unit = {},
+    val startOver: () -> Unit = {},
+    val lobby: () -> Unit = {},
+    val openAnother: () -> Unit = {},
+)
+
+/** Collects the player into [SoloUiState]; Back shows the lobby (it pauses, as the web). */
+@Composable
+fun SoloRoute(controller: ScreenController, openAnother: () -> Unit) {
+    val solo by controller.solo.collectAsStateWithLifecycle()
+    val position by controller.player.positionFlow.collectAsStateWithLifecycle()
+    val duration by controller.player.durationFlow.collectAsStateWithLifecycle()
+    val paused by controller.player.pausedFlow.collectAsStateWithLifecycle()
+    val error by controller.player.errorFlow.collectAsStateWithLifecycle()
+    val s = solo ?: return
+    val view = LocalView.current
+    DisposableEffect(paused) {
+        view.keepScreenOn = !paused
+        onDispose { view.keepScreenOn = false }
+    }
+    BackHandler { controller.showLobbyFromSolo() }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    SoloScreen(
+        SoloUiState(s.title, position, duration, !paused, error, s.resumedAt, landscape),
+        SoloActions(
+            toggle = controller::soloToggle,
+            seekTo = controller::soloSeekTo,
+            seekBy = controller::soloSeekBy,
+            startOver = controller::soloStartOver,
+            lobby = controller::showLobbyFromSolo,
+            openAnother = openAnother,
+        ),
+    ) { VideoSurface(controller.player, Modifier) }
+}
+
+/** The video with a top bar (the title, Open a file, Lobby) and the seek row and buttons; no side panel. */
+@Composable
+fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.statusBarsPadding()) {
+            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = actions.lobby) { Icon(KinoIcons.leave, "Lobby") }
+                Column(Modifier.weight(1f)) {
+                    Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Playing alone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = actions.openAnother) { Text("Open a file") }
+            }
+            val videoBox = if (state.landscape) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            Box(videoBox.background(Color.Black)) {
+                video()
+                state.error?.let { e ->
+                    Column(
+                        Modifier.fillMaxSize().background(Color(0xB8050610)).padding(20.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("Can't play here", style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center)
+                        Text(e, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE6E1E9), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                        TextButton(onClick = actions.openAnother, modifier = Modifier.padding(top = 8.dp)) { Text("Open another file…") }
+                    }
+                }
+            }
+            SoloControls(state, actions)
+            state.resumedAt?.let { at ->
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(Solo.resumedNotice(at), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = actions.startOver) { Text("Start over") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoloControls(state: SoloUiState, actions: SoloActions) {
+    val duration = state.duration
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(state.position) { if (!dragging) dragValue = (state.position ?: 0.0).toFloat() }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        val max = (duration ?: 1.0).toFloat().coerceAtLeast(1f)
+        Slider(
+            value = dragValue.coerceIn(0f, max),
+            onValueChange = { dragging = true; dragValue = it },
+            onValueChangeFinished = { dragging = false; actions.seekTo(dragValue.toDouble()) },
+            valueRange = 0f..max,
+            enabled = duration != null,
+            colors = SliderDefaults.colors(
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
+            modifier = Modifier.semantics { contentDescription = "Position" },
+        )
+        Row(Modifier.padding(horizontal = 4.dp)) {
+            Text(clock(if (dragging) dragValue.toDouble() else state.position), style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.weight(1f))
+            Text(clock(duration), style = MaterialTheme.typography.labelMedium)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { actions.seekBy(-10.0) }) { Icon(KinoIcons.back10, "Back 10 seconds") }
+            FilledIconButton(
+                onClick = actions.toggle,
+                shape = if (state.playing) CircleShape else RoundedCornerShape(16.dp),
+                modifier = Modifier.padding(horizontal = 8.dp).size(56.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
+            ) { Icon(if (state.playing) KinoIcons.pause else KinoIcons.play, if (state.playing) "Pause" else "Play", Modifier.size(28.dp)) }
+            IconButton(onClick = { actions.seekBy(10.0) }) { Icon(KinoIcons.forward10, "Forward 10 seconds") }
+        }
+    }
+}

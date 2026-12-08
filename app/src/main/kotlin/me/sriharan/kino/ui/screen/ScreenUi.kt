@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.sriharan.kino.core.media.LocalFile
+import me.sriharan.kino.core.media.ResumePositions
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
 import me.sriharan.kino.core.protocol.ChatMessage
@@ -108,6 +109,8 @@ data class ScreenUiState(
     val fullscreen: Boolean = false,
     /** `playlist.add_external`: Add a link… (§4.4). */
     val canAddLink: Boolean = false,
+    /** The stored position the resume banner offers (Reference-Playlist-and-Media §11), or null. */
+    val resumeOffer: Double? = null,
     val isPrivate: Boolean = false,
     /** Chat beyond the messages: permissions, quiet people, unread, pop-ups, reactions, the GIF picker. */
     val chatUi: ChatUiState = ChatUiState(),
@@ -139,6 +142,9 @@ class ScreenActions(
     val toggleFullscreen: () -> Unit = {},
     /** Opens the Add a link dialog. */
     val addLink: () -> Unit = {},
+    /** The resume banner's Resume from (a seek for everyone) and ✕. */
+    val resumeFrom: () -> Unit = {},
+    val dismissResume: () -> Unit = {},
     /** Add folder… (with playlist.add): the folder's videos, not its subfolders (§4.2). */
     val addFolder: () -> Unit = {},
     /** Match my files… and Match a folder… (everyone): your copies, matched without adding (§5.3). */
@@ -199,6 +205,7 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
             }
             Controls(state, actions) { sheet = it }
             state.notice?.let { Notice(it, actions.dismissNotice) }
+            state.resumeOffer?.let { ResumeOffer(it, actions) }
             state.actionError?.let { ActionErrorNotice(it, actions.people.dismissError) }
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
@@ -405,6 +412,17 @@ private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Bool
                     if (state.fullscreen) "Exit fullscreen" else "Fullscreen",
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ResumeOffer(at: Double, actions: ScreenActions) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(ResumePositions.offerText(at), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = actions.resumeFrom) { Text(ResumePositions.offerButton(at)) }
+            IconButton(onClick = actions.dismissResume) { Icon(KinoIcons.close, "Dismiss") }
         }
     }
 }

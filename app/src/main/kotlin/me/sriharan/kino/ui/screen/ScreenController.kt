@@ -22,6 +22,9 @@ import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
 import me.sriharan.kino.core.media.FolderMedia
 import me.sriharan.kino.core.media.LinkItems
+import me.sriharan.kino.core.media.PlayerPrefs
+import me.sriharan.kino.core.media.ResumePositions
+import me.sriharan.kino.core.media.Solo
 import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
@@ -35,6 +38,7 @@ import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.core.sync.PlaybackSwitch
 import me.sriharan.kino.core.sync.SyncSettings
 import me.sriharan.kino.data.MediaPrefs
+import me.sriharan.kino.data.ResumePrefs
 import me.sriharan.kino.player.FolderFiles
 import me.sriharan.kino.player.MediaProbe
 import me.sriharan.kino.player.MpvPlayer
@@ -100,6 +104,177 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     private var loading: Pair<String, String>? = null // item id, source
     private var loaded: Pair<String, String>? = null
 
+    // ---- Resume positions (§11) and playing alone (§15) ----------------------------------------
+
+    private val resume = ResumePrefs(app)
+
+    /** Something played alone, outside a screen; [shown] is false while the lobby is in front of it. */
+    data class SoloState(
+        val title: String,
+        val uri: Uri,
+        val isFile: Boolean,
+        val shown: Boolean = true,
+        /** "Resumed at m:ss" for 5 s after a resume, with Start over. */
+        val resumedAt: Double? = null,
+    )
+
+    private val _solo = MutableStateFlow<SoloState?>(null)
+    val solo: StateFlow<SoloState?> = _solo.asStateFlow()
+    private var soloKey: String? = null
+    private var soloWasPlaying = false
+    private var soloLoading = false
+    private var resumedJob: Job? = null
+
+    /** In a screen: the stored position the bottom banner offers (§11), or null. */
+    private val _resumeOffer = MutableStateFlow<Double?>(null)
+    val resumeOffer: StateFlow<Double?> = _resumeOffer.asStateFlow()
+    private val resumeDismissed = mutableSetOf<String>()
+
+    init {
+        viewModelScope.launch {
+            // Alone: when the file is ready, its resume position (§11).
+            player.loadsFlow.collect { if (_session.value == null && soloLoading) onSoloLoaded() }
+        }
+        viewModelScope.launch {
+            // Every 5 s: where this file or link is, alone or in a screen (§11, "When it is saved").
+            while (true) {
+                kotlinx.coroutines.delay(ResumePositions.SAVE_EVERY_MS)
+                savePosition()
+            }
+        }
+    }
+
+    private fun savePosition() {
+        val s = _session.value
+        if (s == null) {
+            val key = soloKey ?: return
+            if (_solo.value == null || player.isPaused) return
+            player.position?.let { resume.save(key, it, player.mediaDuration) }
+            return
+        }
+        val item = s.currentItem.value ?: return
+        if (s.engine.loadedItemId != item.id || s.engine.anchor?.isPlaying != true) return
+        val pos = playback.position ?: return
+        resume.save(PlayerPrefs.mediaKey(item), pos, playback.mediaDuration ?: item.duration)
+    }
+
+    /** Lobby: Open a file (alone). It plays at once; a stored position applies when it is ready. */
+    fun openAlone(uri: Uri) {
+        if (_session.value != null) return
+        viewModelScope.launch {
+            val title = MediaProbe.displayName(app, uri) ?: uri.lastPathSegment ?: "Video"
+            startAlone(SoloState(title, uri, isFile = true))
+        }
+    }
+
+    /** Lobby: Play a link (alone); YouTube plays only in a screen (§15.2). */
+    fun playLinkAlone(text: String) {
+        if (_session.value != null) return
+        val url = Solo.link(text) ?: return
+        if (YouTube.videoId(text) != null) return
+        startAlone(SoloState(url, url.toUri(), isFile = false))
+    }
+
+    private fun startAlone(next: SoloState) {
+        saveSoloNow()
+        player.stop()
+        soloKey = null
+        soloLoading = true
+        _solo.value = next
+        player.load(next.uri)
+        player.setPaused(false) // as Windows: it plays at once
+    }
+
+    private fun onSoloLoaded() {
+        val solo = _solo.value ?: return
+        soloLoading = false
+        val length = player.mediaDuration
+        val key = if (solo.isFile) ResumePositions.keyForFile(solo.title, length) else solo.uri.toString()
+        soloKey = key
+        val at = resume.value.value.soloResume(key, length) ?: return
+        player.seek(at)
+        _solo.value = solo.copy(resumedAt = at)
+        resumedJob?.cancel()
+        resumedJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(5000)
+            _solo.value = _solo.value?.copy(resumedAt = null)
+        }
+    }
+
+    private fun saveSoloNow() {
+        val key = soloKey ?: return
+        player.position?.let { resume.save(key, it, player.mediaDuration) }
+    }
+
+    fun soloToggle() = player.setPaused(!player.isPaused)
+    fun soloSeekTo(seconds: Double) = player.seek(max(0.0, seconds))
+    fun soloSeekBy(delta: Double) = soloSeekTo((player.position ?: 0.0) + delta)
+
+    /** The toast's Start over (Windows' and the web's Home). */
+    fun soloStartOver() {
+        player.seek(0.0)
+        _solo.value = _solo.value?.copy(resumedAt = null)
+    }
+
+    /** Lobby button: the lobby in front; it pauses, and Back to video plays on if it was playing (the web). */
+    fun showLobbyFromSolo() {
+        val solo = _solo.value ?: return
+        saveSoloNow()
+        soloWasPlaying = !player.isPaused
+        player.setPaused(true)
+        _solo.value = solo.copy(shown = false, resumedAt = null)
+    }
+
+    fun backToVideo() {
+        val solo = _solo.value ?: return
+        _solo.value = solo.copy(shown = true)
+        if (soloWasPlaying) player.setPaused(false)
+    }
+
+    /** Close: stops it and empties the player. */
+    fun closeAlone() {
+        saveSoloNow()
+        soloKey = null
+        soloLoading = false
+        _solo.value = null
+        player.stop()
+    }
+
+    /**
+     * Open before joining (§15): right after the join, the solo player is closed; a file goes to the screen once, as
+     * Open now, added only to an empty playlist (else only matched). A link stays behind.
+     */
+    private fun handOverSolo(): Uri? {
+        val solo = _solo.value ?: return null
+        closeAlone()
+        return solo.uri.takeIf { solo.isFile }
+    }
+
+    fun resumeFromOffer() {
+        val s = _session.value ?: return
+        val at = _resumeOffer.value ?: return
+        s.currentItem.value?.let { resumeDismissed += PlayerPrefs.mediaKey(it) }
+        _resumeOffer.value = null
+        viewModelScope.launch { runCatching { s.seek(at) } }
+    }
+
+    fun dismissResumeOffer() {
+        _session.value?.currentItem?.value?.let { resumeDismissed += PlayerPrefs.mediaKey(it) }
+        _resumeOffer.value = null
+    }
+
+    /** The web's condition, checked every second: a stored position, `playback.seek`, not dismissed, under 10 s in. */
+    private fun resumeOfferFor(s: ScreenSession): Double? {
+        val item = s.currentItem.value ?: return null
+        val key = PlayerPrefs.mediaKey(item)
+        if (key in resumeDismissed || !s.can(Permissions.PLAYBACK_SEEK)) return null
+        val stored = resume.value.value.positionFor(key) ?: return null
+        val expected = s.engine.anchor?.expectedAt(s.clock.theatreNowMs) ?: return null
+        if (expected >= ResumePositions.MIN_S) return null
+        val error = if (_youTubeActive.value) youtube.errorFlow.value else player.errorFlow.value
+        return if (error == null) stored else null
+    }
+
     /** A clock that keeps counting while the phone sleeps, so the sleep shows as a gap (C-11.23). */
     private val localNow: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e6 }
 
@@ -108,14 +283,22 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     override suspend fun join(found: ResolvedScreen, name: String, password: String?) {
         leave(sendReason = false)
         val s = ScreenSession.joinResolved(found.api, app.identity, playback, found.screen, name, password, localNow)
+        val carry = handOverSolo()
         attach(s, found.theatre)
+        carry?.let { carryIntoScreen(s, it) }
     }
 
     override suspend fun create(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String) {
         leave(sendReason = false)
         val (s, created) = ScreenSession.create(api, app.identity, playback, req, name, localNow)
         app.prefs.rememberScreen(created.screenId)
+        val carry = handOverSolo()
         attach(s, theatre)
+        carry?.let { carryIntoScreen(s, it) }
+    }
+
+    private fun carryIntoScreen(s: ScreenSession, uri: Uri) {
+        viewModelScope.launch { offerNow(listOf(uri), add = s.playlist.value.isEmpty(), openNow = true) }
     }
 
     /** Leave button: back to the lobby. */
@@ -146,6 +329,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _manual.value = emptyMap() // item ids are per screen
         _mapping.value = emptyMap()
         _notice.value = null
+        _resumeOffer.value = null
+        resumeDismissed.clear()
         if (sendReason && reason != null) _ended.tryEmit(reason)
     }
 
@@ -153,6 +338,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     private fun attach(s: ScreenSession, theatre: TheatreEntry) {
         s.engine.requireLoadedItem = true
         _session.value = s
+        resumeDismissed.clear()
         _theatre.value = theatre
         media.attach(s)
         attached = viewModelScope.launch {
@@ -181,6 +367,12 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 }
             }
             launch { player.soundFlow.collect { youtube.setSound(it.volume, it.muted) } }
+            launch {
+                while (true) {
+                    _resumeOffer.value = resumeOfferFor(s)
+                    kotlinx.coroutines.delay(1000)
+                }
+            }
             // The media notification: what plays and in which screen, kept up to date (wiki Reference-Player-Layout §19).
             launch {
                 combine(s.currentItem, s.screen, pausedFlow) { item, screen, paused -> Triple(item, screen, paused) }
@@ -364,7 +556,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
      * them all as candidates, then (adding, with `playlist.add`) add those not already on the playlist by the same
      * name, in chunks of 100; otherwise say how many items now have a file here.
      */
-    private suspend fun offerNow(uris: List<Uri>, add: Boolean, names: List<String>? = null) {
+    private suspend fun offerNow(uris: List<Uri>, add: Boolean, names: List<String>? = null, openNow: Boolean = false) {
         val s = _session.value ?: return
         val known = _candidates.value.associateBy { it.path }
         val named = uris.mapIndexed { i, u -> u to (names?.getOrNull(i) ?: MediaProbe.displayName(app, u) ?: u.lastPathSegment ?: "") }
@@ -388,6 +580,17 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         val already = MediaMatch.alreadyOnPlaylist(items, mapping)
         val fresh = files.filter { it.path !in already }
         try {
+            if (openNow && files.size == 1) {
+                // Open now (the web, §4.1): one file already on the playlist is played; one new file is loaded.
+                val f0 = files[0]
+                if (fresh.isEmpty()) {
+                    val item = items.firstOrNull { mapping[it.id]?.path == f0.path }
+                    if (item != null && item.id != s.currentItem.value?.id && s.can(Permissions.PLAYBACK_SKIP)) s.playItem(item.id)
+                } else {
+                    s.loadLocal(f0.name, f0.duration)
+                }
+                return
+            }
             for (chunk in fresh.chunked(100)) s.addToPlaylist(chunk.map { ScreenSession.NewItem("local", it.name, it.duration) })
             val skipped = files.size - fresh.size
             _notice.value = when {
@@ -463,6 +666,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         val s = _session.value
         _session.value = null
         if (s != null) kotlinx.coroutines.runBlocking { s.close() }
+        saveSoloNow()
         player.destroy()
         youtube.destroy()
     }

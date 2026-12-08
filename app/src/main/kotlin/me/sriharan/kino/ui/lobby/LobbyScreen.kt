@@ -91,6 +91,8 @@ fun LobbyScreen(
     actions: LobbyActions,
     updates: UpdateUiState = UpdateUiState(),
     updateActions: UpdateActions = UpdateActions(),
+    alone: AloneUiState = AloneUiState(),
+    aloneActions: AloneActions = AloneActions(),
 ) {
     var nameDialog by rememberSaveable { mutableStateOf(false) }
     var createDialog by rememberSaveable { mutableStateOf(false) }
@@ -124,6 +126,7 @@ fun LobbyScreen(
             state.message?.let { msg -> item { MessageCard(msg, actions.dismissMessage) } }
             item { StartCard(enabled = state.theatres != null) { createDialog = true } }
             item { JoinCard(enabled = state.theatres != null, onJoin = actions.join) }
+            item { AloneRow(alone, aloneActions) }
             item { ScreensHeader(state.refreshing, actions.refresh) }
             item { Filters(state, actions.setQuery) }
             if (state.statuses.isNotEmpty()) item { TheatreChips(state) }

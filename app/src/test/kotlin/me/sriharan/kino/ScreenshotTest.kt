@@ -75,6 +75,49 @@ class ScreenshotTest {
 
     @Test fun lobbyDark() = shot("lobby-dark", sample, dark = true)
 
+    /** Something plays alone: the row offers Back to video and Close (§15). */
+    @Test fun lobbyPlayingAlone() {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                LobbyScreen(sample, actions, alone = me.sriharan.kino.ui.lobby.AloneUiState("The Show S01E01.mkv", isFile = true))
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/lobby-playing-alone-dark.png")
+    }
+
+    /** Play a link refuses YouTube: it plays only in a screen. */
+    @Test fun playLinkYouTube() {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF0B0A0E)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        me.sriharan.kino.ui.lobby.PlayLinkCard("https://youtu.be/aqz-KE-bpKQ", {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/play-link-youtube-dark.png")
+    }
+
+    /** Playing alone, just resumed: the toast with Start over. */
+    @Test fun soloResumed() {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                me.sriharan.kino.ui.solo.SoloScreen(
+                    me.sriharan.kino.ui.solo.SoloUiState("The Show S01E01.mkv", 754.0, 1425.2, playing = true, resumedAt = 754.0),
+                    me.sriharan.kino.ui.solo.SoloActions(),
+                ) {}
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/solo-resumed-dark.png")
+    }
+
+    /** In a screen, near the start of an item you watched before: the resume offer (§11). */
+    @Test fun screenResumeOffer() = screenShot(
+        "screen-resume-offer-dark",
+        screenSample.copy(position = 3.0, resumeOffer = 725.0),
+    )
+
     @Test fun lobbyLight() = shot("lobby-light", sample, dark = false)
 
     @Test fun lobbyLoading() = shot("lobby-loading-dark", LobbyUiState(), dark = true)

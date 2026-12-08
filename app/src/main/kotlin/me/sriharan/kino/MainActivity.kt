@@ -3,10 +3,13 @@ package me.sriharan.kino
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,12 +22,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
+import me.sriharan.kino.ui.lobby.AloneActions
+import me.sriharan.kino.ui.lobby.AloneUiState
 import me.sriharan.kino.ui.lobby.LobbyActions
 import me.sriharan.kino.ui.lobby.LobbyScreen
 import me.sriharan.kino.ui.lobby.LobbyViewModel
 import me.sriharan.kino.ui.lobby.UpdateActions
 import me.sriharan.kino.ui.screen.ScreenController
 import me.sriharan.kino.ui.screen.ScreenRoute
+import me.sriharan.kino.ui.solo.SoloRoute
 import me.sriharan.kino.ui.theme.KinoTheme
 
 class MainActivity : ComponentActivity() {
@@ -78,9 +84,18 @@ fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableSt
         }
     }
 
+    // Watch alone (wiki Reference-Playlist-and-Media §15): Open a file plays it here, outside any screen.
+    val solo by controller.solo.collectAsStateWithLifecycle()
+    val openAlone = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) controller.openAlone(uri)
+    }
     val s = session
     if (s != null) {
         ScreenRoute(controller, s)
+        return
+    }
+    if (solo?.shown == true) {
+        SoloRoute(controller) { openAlone.launch(arrayOf("video/*", "audio/*")) }
         return
     }
     val state by lobby.state.collectAsStateWithLifecycle()
@@ -112,6 +127,13 @@ fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableSt
             cancel = updates::cancelDownload,
             openSettings = { openInstallSettings(context) },
             dismissNotice = updates::dismissNotice,
+        ),
+        AloneUiState(solo?.title, solo?.isFile == true),
+        AloneActions(
+            openFile = { openAlone.launch(arrayOf("video/*", "audio/*")) },
+            playLink = controller::playLinkAlone,
+            backToVideo = controller::backToVideo,
+            close = controller::closeAlone,
         ),
     )
 }

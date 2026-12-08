@@ -5,6 +5,12 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 
 ## Unreleased
 
+- **Watch alone:** the lobby's **Watch alone:** row opens a file or plays a link on this phone, outside any screen
+  (YouTube plays only in a screen). **Lobby** pauses it; the lobby then offers **Back to video** and **Close**. A file open
+  alone becomes the first item of a screen you create (or is matched as your copy in one you join).
+- **Resume positions:** Kino remembers where each file or link was left (every 5 s, on this phone only, up to 500).
+  Alone it picks up there ("Resumed at 12:34", with **Start over**); in a screen, near the start of an item you watched
+  before, it offers **Resume from 12:34** to someone who may seek.
 - **Folders and your copies:** **Add folder…** adds a folder's videos (not its subfolders), in natural order. Everyone
   can **Match my files…** or **Match a folder…** to pair the playlist with their own copies without adding anything
   ("Matched 2 of 3 items."). Files are read in name order, with "Reading 2 of 5: …" while they are.
