@@ -9,6 +9,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   pick or make a profile: each has its own identity in screens, its own name, the screens you belong to, chat choices,
   picture and sound settings and resume positions. Kino restarts in the profile you pick, and the lobby shows its name.
   Your existing identity stays as the Default profile. Tested by unit and screenshot tests, not yet on a phone by hand.
+- **Files that won't play say why:** when this phone can't decode part of a file, Kino names the codec (for example
+  "This file's sound uses the DTS codec, which Kino can't decode on this device") in a notice that stays, and a file
+  that doesn't play at all says whether its format wasn't recognised, it couldn't be opened, or which codec failed.
+  Tested by unit and screenshot tests, not yet on a phone by hand.
 
 ## 0.3.3 — 2026-12-09
 

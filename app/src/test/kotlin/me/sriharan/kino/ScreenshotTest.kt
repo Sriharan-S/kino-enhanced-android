@@ -175,6 +175,18 @@ class ScreenshotTest {
 
     @Test fun screenPlaylist() = screenShot("screen-playlist-dark", screenSample)
 
+    /** A file that won't play names the codec (C-15.2): the video area says so until another copy is chosen. */
+    @Test fun screenCantPlayCodec() = screenShot(
+        "screen-cant-play-codec-dark",
+        screenSample.copy(playing = false, zone = SyncZone.NoFile, error = me.sriharan.kino.core.media.PlaybackProblems.codecMessage("HEVC (H.265)", "vd")),
+    )
+
+    /** A codec that failed while the rest plays (no sound): a notice that stays until OK (C-15.2). */
+    @Test fun screenCodecNotice() = screenShot(
+        "screen-codec-notice-dark",
+        screenSample.copy(notice = me.sriharan.kino.core.media.PlaybackProblems.codecMessage("DTS", "ad")),
+    )
+
     @Test fun screenPlaylistLight() = screenShot("screen-playlist-light", screenSample, dark = false)
 
     @Test fun screenViewers() = screenShot("screen-viewers-dark", screenSample, tab = 0)

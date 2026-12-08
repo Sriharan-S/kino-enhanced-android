@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import me.sriharan.kino.R
 import me.sriharan.kino.core.Diag
 import me.sriharan.kino.core.media.MediaTrack
+import me.sriharan.kino.core.media.PlaybackProblems
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.ViewMath
 import me.sriharan.kino.core.media.ViewSettings
@@ -45,6 +46,14 @@ class MpvPlayer(context: Context) : Playback {
 
     /** The last load or playback error, cleared by the next load. */
     val errorFlow: StateFlow<String?> = _error.asStateFlow()
+
+    /**
+     * A codec this device can't decode in the loaded file (C-15.2), named as soon as libmpv gives up on it; the rest of
+     * the file may still play. Cleared by the next load.
+     */
+    private val _problem = MutableStateFlow<String?>(null)
+    val problemFlow: StateFlow<String?> = _problem.asStateFlow()
+    private val problems = PlaybackProblems()
 
     /** Counts files loaded (mpv's FILE_LOADED), so a waiting load can tell it finished. */
     val loadsFlow: StateFlow<Int> = _loads.asStateFlow()
@@ -133,7 +142,8 @@ class MpvPlayer(context: Context) : Playback {
 
             override fun eventEndFile(reason: Int, error: Int) {
                 if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) {
-                    _error.value = if (isLink) LINK_FAILED else "This file couldn't be played. Try another copy of it."
+                    // Names the codec when libmpv said which one failed, else what its error means (C-15.2, C-14.11).
+                    _error.value = synchronized(problems) { problems.endFile(isLink, error) }
                     Diag.add("player", "end file: error $error (${if (isLink) "link" else "file"})")
                 }
             }
@@ -143,6 +153,14 @@ class MpvPlayer(context: Context) : Playback {
                     Diag.add("player", "file loaded")
                     _loads.value++
                 }
+            }
+        })
+        // libmpv's warnings and errors (warn and above): a decoder that failed names its codec (Windows' rule, §12.4).
+        mpv.addLogObserver(object : MPVLib.LogObserver {
+            override fun logMessage(prefix: String, level: Int, text: String) {
+                val notice = synchronized(problems) { problems.onLog(prefix, text) } ?: return
+                Diag.add("player", "decoder failed ($prefix): ${text.trim()}")
+                _problem.value = notice
             }
         })
     }
@@ -171,6 +189,8 @@ class MpvPlayer(context: Context) : Playback {
     /** Loads a picked file (content:// or file://) or a link. */
     fun load(uri: Uri) {
         _error.value = null
+        _problem.value = null
+        synchronized(problems) { problems.reset() }
         isLink = uri.scheme == "http" || uri.scheme == "https"
         _duration.value = null
         _position.value = null
@@ -348,10 +368,6 @@ class MpvPlayer(context: Context) : Playback {
 
         /** Mozilla's CA certificates as curl publishes them (https://curl.se/ca/cacert.pem, data as of 2026-12-03). */
         const val CA_ASSET = "cacert.pem"
-
-        /** The web's text for a link that won't play (its linkProblem). */
-        const val LINK_FAILED = "This link didn't play here. The server may refuse it (private, expired, or blocked on your network), " +
-            "or it may be a web page rather than a video file."
 
         /**
          * Copies a font to [dir]/subfont.ttf once: a system font if one is readable, else Kino's Lexend. A res/font

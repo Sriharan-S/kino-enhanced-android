@@ -360,6 +360,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             }
             launch { combine(s.currentItem, _mapping) { item, map -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
             launch { player.loadsFlow.collect { onFileLoaded(s) } }
+            // A codec this device can't decode (C-15.2): named in a notice that stays until OK or another item.
+            launch { player.problemFlow.collect { p -> if (p != null) showNotice(p) } }
             // YouTube (§14): the requested video is ready, reached its end or can't play here.
             launch { youtube.readyFlow.collect { onYouTubeReady(s, it) } }
             launch { youtube.endedFlow.collect { onYouTubeEnded(s, it) } }
