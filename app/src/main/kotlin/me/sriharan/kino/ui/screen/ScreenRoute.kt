@@ -1,5 +1,6 @@
 package me.sriharan.kino.ui.screen
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -57,6 +58,7 @@ private val MEDIA_TYPES = arrayOf("video/*", "audio/*")
 
 /** Collects the session and the player into [ScreenUiState] and shows [ScreenUi]. */
 @Composable
+@SuppressLint("SourceLockedOrientationActivity") // the fullscreen button turns the screen, as video players do
 fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val scope = rememberCoroutineScope()
     val screen by s.screen.collectAsStateWithLifecycle()
@@ -75,6 +77,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val paused by controller.player.pausedFlow.collectAsStateWithLifecycle()
     val error by controller.player.errorFlow.collectAsStateWithLifecycle()
     val notice by controller.notice.collectAsStateWithLifecycle()
+    val people = rememberPeople(s)
 
     var pickingFor by remember { mutableStateOf<Item?>(null) }
     val openFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -166,6 +169,13 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         notice = notice,
         fullscreen = fullscreen,
         isPrivate = screen?.isPrivate == true,
+        roles = people.roles,
+        coHosts = people.coHosts,
+        screen = screen,
+        ready = people.ready,
+        hold = people.hold,
+        theatreNowMs = people.theatreNowMs,
+        actionError = people.error,
     )
     ScreenUi(
         state,
@@ -184,6 +194,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                     if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             },
             invite = { inviting = true },
+            people = people.actions,
         ),
         video = { VideoSurface(controller.player, Modifier) },
     )
