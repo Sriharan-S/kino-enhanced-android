@@ -15,11 +15,27 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Invites (wiki Reference-Lobby-and-Screens §8.2): kino://join/<theatre>/<CODE>, which the invite page's
+                 "Open in the Kino app" uses, and the invite page itself (offered to Kino; it opens Kino by itself once
+                 App Links are verified, which needs the release key's fingerprint on kino.sriharan.me). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kino" android:host="join" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="kino.sriharan.me" android:pathPrefix="/join" />
             </intent-filter>
         </activity>
     </application>

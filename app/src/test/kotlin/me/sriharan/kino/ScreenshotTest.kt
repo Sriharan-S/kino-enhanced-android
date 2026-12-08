@@ -123,4 +123,17 @@ class ScreenshotTest {
     @Test fun screenChooseCopy() = screenShot("screen-choose-copy-dark", screenSample.copy(mapping = emptyMap(), playing = false, zone = SyncZone.NoFile))
 
     @Test fun screenEmpty() = screenShot("screen-empty-dark", screenSample.copy(item = null, playlist = emptyList(), playing = false, position = null, duration = null))
+
+    /** Fullscreen (landscape): the bars over the video on the flat scrim. */
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun screenFullscreen() = screenShot("screen-fullscreen-dark", screenSample.copy(fullscreen = true, playing = false))
+
+    @Test fun inviteDialog() {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                me.sriharan.kino.ui.screen.InviteDialog(me.sriharan.kino.core.InviteLink("aurora", "7K3QXM"), isPrivate = true, onShare = {}, onCopy = {}, onDismiss = {})
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/invite-dialog-dark.png")
+    }
 }

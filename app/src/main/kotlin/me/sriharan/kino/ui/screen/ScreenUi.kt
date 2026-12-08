@@ -1,6 +1,9 @@
 package me.sriharan.kino.ui.screen
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +43,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,7 +55,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +75,7 @@ import me.sriharan.kino.core.protocol.ViewerInfo
 import me.sriharan.kino.core.sync.SyncZone
 import me.sriharan.kino.ui.KinoIcons
 import me.sriharan.kino.ui.theme.LocalKinoColors
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Everything the screen shows, as plain values (so it can be rendered with sample data). */
@@ -92,6 +101,9 @@ data class ScreenUiState(
     val canChat: Boolean,
     val error: String?,
     val notice: String?,
+    /** Landscape, or the fullscreen button: the video fills the display and the controls fade (§11). */
+    val fullscreen: Boolean = false,
+    val isPrivate: Boolean = false,
 )
 
 class ScreenActions(
@@ -104,6 +116,8 @@ class ScreenActions(
     val playItem: (Item) -> Unit,
     val sendChat: (String) -> Unit,
     val dismissNotice: () -> Unit,
+    val toggleFullscreen: () -> Unit = {},
+    val invite: () -> Unit = {},
 )
 
 /** hh:mm:ss, as every Kino client shows times (C-12.12). */
@@ -116,6 +130,7 @@ fun clock(seconds: Double?): String {
 /** The screen in portrait: video on top, its controls, then the Viewers, Playlist and Chat tabs (C-23.6.3). */
 @Composable
 fun ScreenUi(state: ScreenUiState, actions: ScreenActions, initialTab: Int = 1, video: @Composable () -> Unit) {
+    if (state.fullscreen) return FullscreenUi(state, actions, video)
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding().imePadding()) {
@@ -133,7 +148,7 @@ fun ScreenUi(state: ScreenUiState, actions: ScreenActions, initialTab: Int = 1, 
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
-                    0 -> ViewersTab(state)
+                    0 -> ViewersTab(state, actions)
                     1 -> PlaylistTab(state, actions)
                     else -> ChatTab(state, actions)
                 }
@@ -141,6 +156,48 @@ fun ScreenUi(state: ScreenUiState, actions: ScreenActions, initialTab: Int = 1, 
         }
     }
 }
+
+/** How long the fullscreen controls stay after the last tap while playing (Windows and the web: 3000 ms). */
+const val HIDE_CONTROLS_MS = 3000L
+
+/**
+ * Fullscreen (landscape): the video fills the display; the top line and the controls lie over it on a flat 60% black
+ * scrim (no gradient) and fade 3 s after the last tap while playing. A tap only brings them back (as on the web); the
+ * screen pausing brings them back and keeps them (wiki Reference-Player-Layout §11).
+ */
+@Composable
+private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(true) }
+    var lastInput by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.playing, lastInput, shown) {
+        if (!state.playing) {
+            shown = true
+        } else if (shown) {
+            delay(HIDE_CONTROLS_MS)
+            shown = false
+        }
+    }
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 100 else 200), label = "controls")
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+            detectTapGestures { shown = true; lastInput = System.nanoTime() }
+        },
+    ) {
+        video()
+        VideoMessage(state, actions)
+        if (alpha > 0f) {
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
+                CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 8.dp)) {
+                CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true) }
+            }
+        }
+    }
+}
+
+/** The fullscreen bars' flat scrim: black at 60%, as on Windows and the web. */
+private val Scrim = Color(0x99000000)
 
 @Composable
 private fun TopLine(state: ScreenUiState, actions: ScreenActions) {
@@ -152,7 +209,11 @@ private fun TopLine(state: ScreenUiState, actions: ScreenActions) {
             Text(
                 line,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (state.reconnecting) LocalKinoColors.current.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when {
+                    state.reconnecting -> LocalKinoColors.current.warning
+                    state.fullscreen -> Color(0xFFE6E1E9)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -211,7 +272,7 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
 }
 
 @Composable
-private fun Controls(state: ScreenUiState, actions: ScreenActions) {
+private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean = false) {
     val duration = state.duration ?: state.item?.duration
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
@@ -225,7 +286,7 @@ private fun Controls(state: ScreenUiState, actions: ScreenActions) {
             enabled = state.canSeek && duration != null,
             // The played part in primary, the rest quiet (as the web's seek bar), not Material's orchid default.
             colors = SliderDefaults.colors(
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                inactiveTrackColor = if (onScrim) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHighest,
                 disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             ),
             modifier = Modifier.semantics { contentDescription = "Position" },
@@ -244,6 +305,12 @@ private fun Controls(state: ScreenUiState, actions: ScreenActions) {
             IconButton(onClick = { actions.seekBy(10.0) }, enabled = state.canSeek) { Icon(KinoIcons.forward10, "Forward 10 seconds") }
             Spacer(Modifier.weight(1f))
             Text(clock(duration), style = MaterialTheme.typography.labelMedium)
+            IconButton(onClick = actions.toggleFullscreen) {
+                Icon(
+                    if (state.fullscreen) KinoIcons.exitFullScreen else KinoIcons.fullScreen,
+                    if (state.fullscreen) "Exit fullscreen" else "Fullscreen",
+                )
+            }
         }
     }
 }
@@ -259,8 +326,15 @@ private fun Notice(text: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ViewersTab(state: ScreenUiState) {
+private fun ViewersTab(state: ScreenUiState, actions: ScreenActions) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            OutlinedButton(onClick = actions.invite) {
+                Icon(KinoIcons.invite, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Invite…")
+            }
+        }
         items(state.viewers, key = { it.id }) { v ->
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

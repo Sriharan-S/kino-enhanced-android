@@ -1,5 +1,11 @@
 package me.sriharan.kino.ui.screen
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -7,15 +13,23 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.launch
+import me.sriharan.kino.core.InviteLink
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.protocol.Item
 import me.sriharan.kino.core.protocol.Permissions
@@ -72,7 +86,61 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         if (uri != null && target != null) controller.pickFor(target, uri)
     }
 
-    BackHandler { controller.leaveNow() }
+    // Landscape is fullscreen; the button locks the orientation it asks for until the screen is left.
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val view = LocalView.current
+    DisposableEffect(fullscreen) {
+        val window = activity?.window
+        if (window != null) {
+            val insets = WindowCompat.getInsetsController(window, view)
+            if (fullscreen) {
+                insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                insets.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                insets.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose { }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) }
+        }
+    }
+    // The display stays awake while the screen plays (docs §16: Windows through libmpv, the web a wake lock).
+    DisposableEffect(paused) {
+        view.keepScreenOn = !paused
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Back leaves fullscreen first, then the screen.
+    BackHandler {
+        if (fullscreen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else controller.leaveNow()
+    }
+
+    var inviting by remember { mutableStateOf(false) }
+    val theatreId = theatre?.id
+    if (inviting && theatreId != null) {
+        val link = InviteLink(theatreId, code)
+        val isPrivate = screen?.isPrivate == true
+        val message = inviteMessage(link, isPrivate)
+        InviteDialog(
+            link, isPrivate,
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+                context.startActivity(Intent.createChooser(send, "Invite people"))
+            },
+            onCopy = {
+                val clip = context.getSystemService(ClipboardManager::class.java)
+                clip?.setPrimaryClip(ClipData.newPlainText("Kino invite", message))
+            },
+            onDismiss = { inviting = false },
+        )
+    }
 
     val state = ScreenUiState(
         screenName = screen?.name ?: code,
@@ -96,6 +164,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         canChat = s.can(Permissions.CHAT_SEND) && self?.muted != true,
         error = error,
         notice = notice,
+        fullscreen = fullscreen,
+        isPrivate = screen?.isPrivate == true,
     )
     ScreenUi(
         state,
@@ -109,6 +179,11 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             playItem = { target -> if (s.can(Permissions.PLAYBACK_SKIP)) scope.launch { runCatching { s.playItem(target.id) } } },
             sendChat = { text -> scope.launch { runCatching { s.sendChat(text) } } },
             dismissNotice = controller::dismissNotice,
+            toggleFullscreen = {
+                activity?.requestedOrientation =
+                    if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            },
+            invite = { inviting = true },
         ),
         video = { VideoSurface(controller.player, Modifier) },
     )

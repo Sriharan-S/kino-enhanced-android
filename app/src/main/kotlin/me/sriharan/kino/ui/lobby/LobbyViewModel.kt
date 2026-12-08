@@ -94,11 +94,25 @@ class LobbyViewModel(
     private var lastProbeAt = 0L
     private var refreshJob: Job? = null
 
+    /** An invite opened before the theatre list loaded; joined once it has. */
+    private var pendingInvite: InviteLink? = null
+
+    /** An invite opened from outside the app (kino:// or the invite page). Returns false if it isn't one. */
+    fun openInvite(text: String): Boolean {
+        val link = InviteLink.tryParse(text) ?: return false
+        if (network == null) pendingInvite = link else viewModelScope.launch { joinInvite(link) }
+        return true
+    }
+
     init {
         viewModelScope.launch {
             val list = TheatreDirectory.load(http, listOf(TheatreDirectory.defaultUrl, TheatreDirectory.fallbackUrl), TheatreDirectory.defaultCacheFile(dataDir))
             network = TheatreNetwork(list.theatres, http)
             _state.update { it.copy(theatres = list.theatres) }
+            pendingInvite?.let { link ->
+                pendingInvite = null
+                joinInvite(link)
+            }
             refresh(probe = true)
         }
     }

@@ -14,6 +14,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   copy, matched by name and length as on Windows, or the one you choose (**Choose…** / **Change**). Links play too;
   YouTube items say they aren't on Android yet. Leaving, being kicked or a screen closing returns to the lobby with
   the reason.
+- **Fullscreen:** turn the phone (or press the fullscreen button) and the video fills the display; the controls lie
+  over it and fade 3 s after the last tap while playing. The display stays awake while the screen plays.
+- **Invites:** `Invite…` in the Viewers tab shows the code and link and shares them through Android's share sheet.
+  `kino://` links (the invite page's "Open in the Kino app") open Kino and join the screen.
 - **Fixed while porting (as in Kino for Windows and on the web):** a drop in the second after joining now reconnects; a
   refused reconnect ends the screen once; one clock-sync round at a time; leaving switches the sync engine off.
 - **Core, ported from Kino for Windows with its tests:** the protocol v1 types and permissions; clock sync, the rate
