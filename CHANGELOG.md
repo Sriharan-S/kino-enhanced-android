@@ -3,6 +3,17 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## Unreleased
+
+- **Chat that fits a phone:** the chat (and every screen) now stays above the navigation bar. While you type, the top
+  line, the controls and the tabs make way: the video stays at the top, and the newest messages and the message box sit
+  right above the keyboard.
+- **Chat in fullscreen:** a Chat button in the fullscreen controls (with the unread count) opens the chat on the right,
+  next to the video. A pop-up in fullscreen opens it too, without leaving fullscreen.
+- **New chat pop-ups**, the same on Windows, the web and Android: bubbles at the bottom left of the video with the
+  sender's initial on their own colour, their name in that colour, and the message or GIF below. Tap one to open the
+  chat; long-press one for **Mute pop-ups from <name>**.
+
 ## 0.3.1 — 2026-12-08
 
 YouTube fixes. Tested in CI (unit and screenshot tests, an emulator, a live theatre), not yet on a phone by hand.
