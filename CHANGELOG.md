@@ -3,7 +3,10 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.1.1 — 2026-12-08
+
+YouTube on Android, and GIF search without a key of your own. Tested in CI (unit and screenshot tests, an emulator,
+a live theatre), not yet on a phone by hand.
 
 - **YouTube:** YouTube items play, in YouTube's own player (the IFrame player on kino.sriharan.me/yt, as Kino for
   Windows), kept in step with everyone. Kino's volume (up to 100%) and mute apply; the Audio track button offers
