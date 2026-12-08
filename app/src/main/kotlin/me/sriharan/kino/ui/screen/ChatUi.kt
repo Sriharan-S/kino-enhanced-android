@@ -134,6 +134,9 @@ internal fun ChatTab(state: ScreenUiState, actions: ScreenActions) {
     // As the web: the newest stays in view only while the reader is at the bottom (§3.5).
     val atEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= list.layoutInfo.totalItemsCount - 2 } }
     LaunchedEffect(visible.lastOrNull()?.id) { if (atEnd) list.animateScrollToItem(count - 1) }
+    // The keyboard coming up shrinks the list: keep the newest message in view above the input.
+    val typing = keyboardShown()
+    LaunchedEffect(typing) { if (typing) list.scrollToItem(count - 1) }
     val hostId = state.viewers.firstOrNull { it.isHost }?.id
 
     Column {

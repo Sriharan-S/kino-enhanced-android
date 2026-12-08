@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
@@ -126,7 +127,7 @@ fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -
         true
     }
     Surface(Modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.statusBarsPadding()) {
+        Column(Modifier.statusBarsPadding().windowInsetsPadding(me.sriharan.kino.ui.screen.BottomInsets)) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = actions.lobby) { Icon(KinoIcons.leave, "Lobby") }
                 Column(Modifier.weight(1f)) {

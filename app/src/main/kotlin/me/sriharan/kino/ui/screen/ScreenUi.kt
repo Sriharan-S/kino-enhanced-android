@@ -1,4 +1,11 @@
 package me.sriharan.kino.ui.screen
+import me.sriharan.kino.core.chat.ChatRules
+import androidx.compose.ui.unit.min
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 
 import android.os.SystemClock
 import androidx.compose.animation.core.animateDpAsState
@@ -17,7 +24,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -234,18 +248,24 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
     var sheet by rememberSaveable { mutableStateOf(initialSheet) }
     MediaSheetHost(sheet, { sheet = null }, state.media, actions.media)
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
-    // The chat is in view only on its tab outside fullscreen: otherwise messages pop up and count as unread (§4, §7.1).
-    val chatInView = tab == 2 && !state.fullscreen
+    // Fullscreen's chat panel (owner request 2026-12-08): the messages and the input on the right, the video on the left.
+    var chatPanel by rememberSaveable { mutableStateOf(false) }
+    // The chat is in view on its tab outside fullscreen, or in the panel in fullscreen: otherwise messages pop up and
+    // count as unread (§4, §7.1).
+    val chatInView = if (state.fullscreen) chatPanel else tab == 2
     LaunchedEffect(chatInView) { actions.chat.inView(chatInView) }
     val openChat = {
-        tab = 2
+        if (state.fullscreen) chatPanel = true else tab = 2
         actions.chat.openChat()
-        if (state.fullscreen) actions.toggleFullscreen()
     }
-    if (state.fullscreen) return FullscreenUi(state, actions, sheet != null, { sheet = it }, video, openChat)
+    if (state.fullscreen) return FullscreenUi(state, actions, sheet != null, { sheet = it }, video, openChat, chatPanel) { chatPanel = it }
+    // Typing in the chat (the keyboard is up on the Chat tab): only the video, the messages and the input stay, so the
+    // input sits right above the keyboard and the video stays in view (owner report 2026-12-08).
+    val typing = keyboardShown() && tab == 2
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.statusBarsPadding().imePadding()) {
-            TopLine(state, actions)
+        // Edge to edge: the status bar above; below, the navigation bar or the keyboard, whichever is taller.
+        Column(Modifier.statusBarsPadding().windowInsetsPadding(BottomInsets)) {
+            if (!typing) TopLine(state, actions)
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).testTag("video").videoTaps(state, actions)) {
                 video()
                 SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(8.dp))
@@ -253,14 +273,16 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
                 ChatOverlay(state.chatUi, actions.chat, openChat)
                 PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
             }
-            Controls(state, actions) { sheet = it }
-            state.notice?.let { Notice(it, actions.dismissNotice) }
-            state.resumeOffer?.let { ResumeOffer(it, actions) }
-            state.actionError?.let { ActionErrorNotice(it, actions.people.dismissError) }
-            PrimaryTabRow(selectedTabIndex = tab) {
-                Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
-                Tab(tab == 1, { tab = 1 }, text = { Text("Playlist ${state.playlist.size}") })
-                Tab(tab == 2, { tab = 2 }, text = { ChatTabLabel(state.chatUi.unread) })
+            if (!typing) {
+                Controls(state, actions, openSheet = { sheet = it })
+                state.notice?.let { Notice(it, actions.dismissNotice) }
+                state.resumeOffer?.let { ResumeOffer(it, actions) }
+                state.actionError?.let { ActionErrorNotice(it, actions.people.dismissError) }
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
+                    Tab(tab == 1, { tab = 1 }, text = { Text("Playlist ${state.playlist.size}") })
+                    Tab(tab == 2, { tab = 2 }, text = { ChatTabLabel(state.chatUi.unread) })
+                }
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
@@ -272,6 +294,18 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
         }
     }
 }
+
+/** The navigation bar or the keyboard below, whichever is taller, and the navigation bar at the sides. */
+internal val BottomInsets: WindowInsets
+    @Composable get() = WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+
+/** Tests can say the keyboard is up (Robolectric has no keyboard). */
+internal val LocalKeyboardShown = androidx.compose.runtime.staticCompositionLocalOf<Boolean?> { null }
+
+/** Whether the on-screen keyboard is up. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun keyboardShown(): Boolean = LocalKeyboardShown.current ?: WindowInsets.isImeVisible
 
 /** How long the fullscreen controls stay after the last tap while playing (Windows and the web: 3000 ms). */
 const val HIDE_CONTROLS_MS = 3000L
@@ -289,6 +323,43 @@ private fun FullscreenUi(
     openSheet: (MediaSheet) -> Unit,
     video: @Composable () -> Unit,
     openChat: () -> Unit = {},
+    chatOpen: Boolean = false,
+    setChat: (Boolean) -> Unit = {},
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val panelWidth = min(360.dp, maxWidth * 0.45f)
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) { FullscreenVideo(state, actions, sheetOpen, openSheet, video, openChat) }
+            if (chatOpen) FullscreenChat(state, actions, Modifier.width(panelWidth).fillMaxHeight()) { setChat(false) }
+        }
+    }
+}
+
+/**
+ * Fullscreen's chat panel: a flat surface (no gradient) with a header, then the Chat tab itself (messages, reactions, the
+ * input). The keyboard pushes only the panel's input up; the video stays where it is.
+ */
+@Composable
+private fun FullscreenChat(state: ScreenUiState, actions: ScreenActions, modifier: Modifier, close: () -> Unit) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.End))) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Chat", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = close) { Icon(KinoIcons.close, "Close the chat") }
+            }
+            Box(Modifier.weight(1f)) { ChatTab(state, actions) }
+        }
+    }
+}
+
+@Composable
+private fun FullscreenVideo(
+    state: ScreenUiState,
+    actions: ScreenActions,
+    sheetOpen: Boolean,
+    openSheet: (MediaSheet) -> Unit,
+    video: @Composable () -> Unit,
+    openChat: () -> Unit,
 ) {
     var shown by remember { mutableStateOf(true) }
     var lastInput by remember { mutableLongStateOf(0L) }
@@ -318,14 +389,15 @@ private fun FullscreenUi(
         // Under the top bar while it shows (Windows: y 16 + the bar's height).
         SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(start = 16.dp, top = if (shown) 72.dp else 16.dp))
         VideoMessage(state, actions)
-        ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset)
+        val chatTop by animateDpAsState(if (shown) 72.dp else 0.dp, tween(200), label = "chatTop")
+        ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset, topInset = chatTop)
         PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 72.dp))
         if (alpha > 0f) {
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 8.dp).onSizeChanged { barHeight = it.height }) {
-                CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true, openSheet = openSheet) }
+                CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true, openSheet = openSheet, onChat = openChat) }
             }
         }
     }
@@ -423,7 +495,7 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
 }
 
 @Composable
-private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean = false, openSheet: (MediaSheet) -> Unit) {
+private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean = false, openSheet: (MediaSheet) -> Unit, onChat: (() -> Unit)? = null) {
     val duration = state.duration ?: state.item?.duration
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
@@ -462,6 +534,15 @@ private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Bool
             IconButton(onClick = { actions.seekBy(10.0) }, enabled = state.canSeek) { Icon(KinoIcons.forward10, "Forward 10 seconds") }
             Spacer(Modifier.weight(1f))
             PictureSoundButton(state.media, openSheet)
+            // Fullscreen only: the chat panel (in a window the Chat tab is right below).
+            if (onChat != null) {
+                val unread = state.chatUi.unread
+                IconButton(onClick = onChat) {
+                    BadgedBox(badge = { if (unread > 0) Badge { Text(ChatRules.unreadText(unread)) } }) {
+                        Icon(KinoIcons.chat, if (unread > 0) "Chat, $unread unread" else "Chat")
+                    }
+                }
+            }
             IconButton(onClick = actions.toggleFullscreen) {
                 Icon(
                     if (state.fullscreen) KinoIcons.exitFullScreen else KinoIcons.fullScreen,

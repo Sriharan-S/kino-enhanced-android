@@ -32,6 +32,7 @@ import me.sriharan.kino.ui.screen.ChatUiState
 import me.sriharan.kino.ui.screen.FloatingReaction
 import me.sriharan.kino.ui.screen.GifPickerState
 import me.sriharan.kino.ui.screen.LocalGifLoader
+import me.sriharan.kino.ui.screen.LocalKeyboardShown
 import me.sriharan.kino.ui.screen.ScreenActions
 import me.sriharan.kino.ui.screen.ScreenUi
 import me.sriharan.kino.ui.screen.ScreenUiState
@@ -99,8 +100,10 @@ class ChatScreenshotTest {
         CompositionLocalProvider(LocalGifLoader provides loader, content = content)
     }
 
-    private fun setScreen(state: ScreenUiState, tab: Int, dark: Boolean = true, actions: ScreenActions = actions()) {
-        compose.setContent { KinoTheme(dark = dark) { FakeGifs { ScreenUi(state, actions, tab) {} } } }
+    private fun setScreen(state: ScreenUiState, tab: Int, dark: Boolean = true, actions: ScreenActions = actions(), keyboard: Boolean? = null) {
+        compose.setContent {
+            CompositionLocalProvider(LocalKeyboardShown provides keyboard) { KinoTheme(dark = dark) { FakeGifs { ScreenUi(state, actions, tab) {} } } }
+        }
     }
 
     private fun shot(name: String, state: ScreenUiState, tab: Int = 2, dark: Boolean = true) {
@@ -192,7 +195,7 @@ class ChatScreenshotTest {
         assertEquals(listOf("v1" to ChatRules.HIDE, "v1" to null), set)
     }
 
-    @Test fun tappingAPopupOpensTheChatAndItsButtonMutes() {
+    @Test fun tappingAPopupOpensTheChatAndALongPressMutes() {
         val calls = mutableListOf<String>()
         val chatActions = ChatActions(
             inView = { calls += "inView $it" },
@@ -202,10 +205,69 @@ class ChatScreenshotTest {
         compose.mainClock.autoAdvance = false
         setScreen(chat(overVideo), tab = 1, actions = actions(chatActions))
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithContentDescription("Mute pop-ups from Asha").performClick()
-        compose.onNodeWithText("ok", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("Asha: Pause for a sec, the pizza is here! Back in two minutes, don't spoil it").performTouchInput { longClick() }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Mute pop-ups from Asha").performClick()
+        compose.onNodeWithContentDescription("Lee: ok").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(listOf("inView false", "quiet v1 mute", "openChat", "inView true"), calls)
         compose.onNodeWithText("Ready when you are").assertExists() // the Chat tab is showing
+    }
+
+    /** A GIF pop-up is labelled by who sent it. */
+    @Test fun aGifPopupSaysWhoSentIt() {
+        compose.mainClock.autoAdvance = false
+        setScreen(chat(overVideo), tab = 1)
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithContentDescription("Lee sent a GIF").assertExists()
+    }
+
+    // ---- Typing, and the chat in fullscreen (owner report 2026-12-08) ----------------------------
+
+    /**
+     * The keyboard up on the Chat tab: the top line, controls and tabs make way, so the video, the newest messages and the
+     * input fit above it. The display here is only as tall as what's left above a phone keyboard.
+     */
+    @Config(qualifiers = "w411dp-h520dp-xxhdpi")
+    @Test fun typingKeepsTheVideoAndTheInput() {
+        setScreen(sample, tab = 2, keyboard = true)
+        compose.onNode(hasSetTextAction()).assertExists()
+        compose.onNodeWithText("Viewers 3").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/screenshots/chat-typing-dark.png")
+    }
+
+    /** Without the keyboard the tabs stay. */
+    @Config(qualifiers = "w411dp-h520dp-xxhdpi")
+    @Test fun notTypingKeepsTheTabs() {
+        setScreen(sample, tab = 2, keyboard = false)
+        compose.onNodeWithText("Viewers 3").assertExists()
+    }
+
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun fullscreenChatPanel() {
+        val calls = mutableListOf<String>()
+        setScreen(chat(ChatUiState(unread = 2)).copy(fullscreen = true, playing = false), tab = 1, actions = actions(ChatActions(inView = { calls += "inView $it" })))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Chat, 2 unread").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ready when you are").assertExists()
+        compose.onNodeWithContentDescription("Close the chat").assertExists()
+        compose.onRoot().captureRoboImage("build/screenshots/chat-fullscreen-panel-dark.png")
+        compose.onNodeWithContentDescription("Close the chat").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ready when you are").assertDoesNotExist()
+        assertEquals(listOf("inView false", "inView true", "inView false"), calls)
+    }
+
+    /** In fullscreen a pop-up opens the panel, and fullscreen stays. */
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun aPopupInFullscreenOpensThePanel() {
+        var toggled = false
+        setScreen(chat(overVideo).copy(fullscreen = true, playing = false), tab = 1, actions = actions(toggleFullscreen = { toggled = true }))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Lee: ok").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close the chat").assertExists()
+        assertEquals(false, toggled)
     }
 }
