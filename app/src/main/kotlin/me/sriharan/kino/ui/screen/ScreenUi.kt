@@ -1,5 +1,6 @@
 package me.sriharan.kino.ui.screen
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -20,11 +21,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -40,8 +38,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
@@ -58,11 +54,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +101,8 @@ data class ScreenUiState(
     /** Landscape, or the fullscreen button: the video fills the display and the controls fade (§11). */
     val fullscreen: Boolean = false,
     val isPrivate: Boolean = false,
+    /** Chat beyond the messages: permissions, quiet people, unread, pop-ups, reactions, the GIF picker. */
+    val chatUi: ChatUiState = ChatUiState(),
 )
 
 class ScreenActions(
@@ -118,6 +117,7 @@ class ScreenActions(
     val dismissNotice: () -> Unit,
     val toggleFullscreen: () -> Unit = {},
     val invite: () -> Unit = {},
+    val chat: ChatActions = ChatActions(),
 )
 
 /** hh:mm:ss, as every Kino client shows times (C-12.12). */
@@ -130,21 +130,30 @@ fun clock(seconds: Double?): String {
 /** The screen in portrait: video on top, its controls, then the Viewers, Playlist and Chat tabs (C-23.6.3). */
 @Composable
 fun ScreenUi(state: ScreenUiState, actions: ScreenActions, initialTab: Int = 1, video: @Composable () -> Unit) {
-    if (state.fullscreen) return FullscreenUi(state, actions, video)
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
+    // The chat is in view only on its tab outside fullscreen: otherwise messages pop up and count as unread (§4, §7.1).
+    val chatInView = tab == 2 && !state.fullscreen
+    LaunchedEffect(chatInView) { actions.chat.inView(chatInView) }
+    val openChat = {
+        tab = 2
+        actions.chat.openChat()
+        if (state.fullscreen) actions.toggleFullscreen()
+    }
+    if (state.fullscreen) return FullscreenUi(state, actions, video, openChat)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding().imePadding()) {
             TopLine(state, actions)
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 video()
                 VideoMessage(state, actions)
+                ChatOverlay(state.chatUi, actions.chat, openChat)
             }
             Controls(state, actions)
             state.notice?.let { Notice(it, actions.dismissNotice) }
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
                 Tab(tab == 1, { tab = 1 }, text = { Text("Playlist ${state.playlist.size}") })
-                Tab(tab == 2, { tab = 2 }, text = { Text("Chat") })
+                Tab(tab == 2, { tab = 2 }, text = { ChatTabLabel(state.chatUi.unread) })
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
@@ -166,7 +175,7 @@ const val HIDE_CONTROLS_MS = 3000L
  * screen pausing brings them back and keeps them (wiki Reference-Player-Layout §11).
  */
 @Composable
-private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @Composable () -> Unit) {
+private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @Composable () -> Unit, openChat: () -> Unit = {}) {
     var shown by remember { mutableStateOf(true) }
     var lastInput by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.playing, lastInput, shown) {
@@ -178,6 +187,10 @@ private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @C
         }
     }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 100 else 200), label = "controls")
+    // Pop-ups and reactions sit above the bottom bar while it shows, and move down with it (§6.3, §7.3).
+    var barHeight by remember { mutableIntStateOf(0) }
+    val barDp = with(LocalDensity.current) { barHeight.toDp() }
+    val chatInset by animateDpAsState(if (shown) barDp else 0.dp, tween(200), label = "chatInset")
     Box(
         Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
             detectTapGestures { shown = true; lastInput = System.nanoTime() }
@@ -185,11 +198,12 @@ private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @C
     ) {
         video()
         VideoMessage(state, actions)
+        ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset)
         if (alpha > 0f) {
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 8.dp)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 8.dp).onSizeChanged { barHeight = it.height }) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true) }
             }
         }
@@ -346,6 +360,7 @@ private fun ViewersTab(state: ScreenUiState, actions: ScreenActions) {
                             v.actingHost -> Tag("acting host")
                             v.coHost != null -> Tag("co-host #${v.coHost}")
                         }
+                        state.chatUi.quiet[v.id]?.let { Tag(quietBadge(it)) }
                     }
                     val status = when {
                         !v.connected -> "away"
@@ -416,44 +431,5 @@ private fun rowDetail(item: Item, file: LocalFile?): Pair<String, Boolean> {
         MatchKind.MATCH -> "$len✓ your copy" to false
         MatchKind.LIKELY_MATCH -> "$len✓ same length, different name: ${file.name}" to false
         MatchKind.MISMATCH -> "$len⚠ length differs: yours ${file.duration?.let(::clock) ?: "unknown"} (${file.name})" to true
-    }
-}
-
-@Composable
-private fun ChatTab(state: ScreenUiState, actions: ScreenActions) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val list = rememberLazyListState()
-    LaunchedEffect(state.chat.size) { if (state.chat.isNotEmpty()) list.animateScrollToItem(state.chat.size - 1) }
-    Column {
-        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(state.chat, key = { it.id }) { m ->
-                if (m.isSystem) {
-                    Text(m.text ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Column {
-                        Text(m.name ?: "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(m.text ?: (if (m.gif != null) "GIF" else ""), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-        if (state.canChat) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextField(
-                    value = text,
-                    onValueChange = { text = it.take(500) },
-                    placeholder = { Text("Message") },
-                    shape = CircleShape,
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) { actions.sendChat(text.trim()); text = "" } }),
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { if (text.isNotBlank()) { actions.sendChat(text.trim()); text = "" } }, enabled = text.isNotBlank()) {
-                    Icon(KinoIcons.send, "Send")
-                }
-            }
-        }
     }
 }
