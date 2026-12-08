@@ -14,7 +14,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
-import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -198,12 +197,9 @@ class YouTubePlayer(private val context: Context) : Playback {
             javaScriptCanOpenWindowsAutomatically = false
             // YouTube refuses embeds it sees as an app's WebView ("The owner ... doesn't allow it to be played in other
             // apps", error 150, for videos that play in any browser; CI's device test and the owner's phone, 2026-12-08).
-            // A WebView says so twice: "; wv" in its user agent, and an X-Requested-With header with the app's package.
-            // Windows' WebView2 sends neither, and plays them. So: a browser's user agent, and no such header.
+            // A WebView says so with "; wv" (and "Version/4.0") in its user agent; current WebViews no longer send the
+            // X-Requested-With header by default. Windows' WebView2 does neither, and plays them. So: a browser's user agent.
             userAgentString = browserUserAgent(userAgentString)
-        }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(web.settings, emptySet())
         }
         web.webViewClient = object : WebViewClient() {
             // Only Kino's page may be shown at the top; YouTube's frame inside it is a subframe (§14.4).
