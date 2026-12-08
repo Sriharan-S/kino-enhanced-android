@@ -3,6 +3,13 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## Unreleased
+
+- **Profiles:** one phone can now be more than one viewer. Tap your name in the lobby, then **Switch…** next to Profile, and
+  pick or make a profile: each has its own identity in screens, its own name, the screens you belong to, chat choices,
+  picture and sound settings and resume positions. Kino restarts in the profile you pick, and the lobby shows its name.
+  Your existing identity stays as the Default profile. Tested by unit and screenshot tests, not yet on a phone by hand.
+
 ## 0.3.3 — 2026-12-09
 
 - **Viewers, Playlist and Chat in fullscreen:** the fullscreen controls now have all three at the bottom right, left of

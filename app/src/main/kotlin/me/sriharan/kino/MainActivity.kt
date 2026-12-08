@@ -1,9 +1,12 @@
 package me.sriharan.kino
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -22,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
+import me.sriharan.kino.core.identity.Profiles
 import me.sriharan.kino.ui.lobby.AloneActions
 import me.sriharan.kino.ui.lobby.AloneUiState
 import me.sriharan.kino.ui.lobby.LobbyActions
@@ -39,6 +43,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val app = application as KinoApplication
+        // A profile given at launch, as Windows' --profile (C-3.9): `adb shell am start -n me.sriharan.kino/.MainActivity
+        // --es profile 2`. It stays in use until it is changed in the lobby.
+        if (savedInstanceState == null) intent?.getStringExtra(EXTRA_PROFILE)?.let { app.profiles.use(it) }
+        showProfileInRecents(this, app.profile)
         enableEdgeToEdge()
         if (savedInstanceState == null) invites.value = intent?.dataString
         (application as KinoApplication).updates.start()
@@ -105,7 +114,7 @@ fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableSt
         onPauseOrDispose { lobby.stopAutoRefresh() }
     }
     LobbyScreen(
-        state,
+        state.copy(profile = app.profile, profiles = app.profiles.all),
         LobbyActions(
             setQuery = lobby::setQuery,
             refresh = lobby::refreshNow,
@@ -116,6 +125,7 @@ fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableSt
             submitPassword = lobby::submitPassword,
             cancelPassword = lobby::cancelPassword,
             create = { form -> lobby.create(form.request(), form.theatreId) },
+            switchProfile = { p -> (context as? Activity)?.let { switchProfile(it, app, p) } },
         ),
         updateState,
         UpdateActions(
@@ -136,6 +146,30 @@ fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableSt
             close = controller::closeAlone,
         ),
     )
+}
+
+/** The launch extra that picks a profile (C-3.9). */
+const val EXTRA_PROFILE = "profile"
+
+/**
+ * Switches to [profile] (made if new) and starts Kino again in it: the activity, its screen controller and player are
+ * replaced, so nothing of the old profile's identity or settings stays in use. Only offered in the lobby.
+ */
+fun switchProfile(activity: Activity, app: KinoApplication, profile: String) {
+    if (!app.profiles.use(profile)) return
+    activity.startActivity(Intent(activity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+}
+
+/** Android's recent apps name the profile as Windows' title does: `Kino — <name>` (just `Kino` for the default). */
+private fun showProfileInRecents(activity: Activity, profile: String) {
+    if (profile == Profiles.DEFAULT) return
+    val title = Profiles.title(profile)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        activity.setTaskDescription(ActivityManager.TaskDescription.Builder().setLabel(title).build())
+    } else {
+        @Suppress("DEPRECATION")
+        activity.setTaskDescription(ActivityManager.TaskDescription(title))
+    }
 }
 
 /** Android's "Install unknown apps" page for Kino (the app's details page where a device has none). */

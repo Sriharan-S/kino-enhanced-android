@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.sriharan.kino.core.InviteLink
+import me.sriharan.kino.core.identity.Profiles
 import me.sriharan.kino.core.lobby.LobbyEntry
 import me.sriharan.kino.core.lobby.LobbyQuery
 import me.sriharan.kino.core.lobby.LobbyView
@@ -54,6 +55,9 @@ data class LobbyUiState(
     val busy: String? = null,
     val password: PasswordPrompt? = null,
     val refreshing: Boolean = false,
+    /** The profile in use and the profiles on this phone (C-3.9); filled in by the app's root, not the view model. */
+    val profile: String = Profiles.DEFAULT,
+    val profiles: List<String> = listOf(Profiles.DEFAULT),
 ) {
     /** Windows: the latest probe RTT of a usable theatre, else that theatre's last /lobby request time. */
     private val pings: Map<String, Double>

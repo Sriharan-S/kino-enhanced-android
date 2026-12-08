@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.sriharan.kino.R
+import me.sriharan.kino.core.identity.Profiles
 import me.sriharan.kino.core.lobby.LobbyEntry
 import me.sriharan.kino.core.lobby.LobbyQuery
 import me.sriharan.kino.core.lobby.LobbySort
@@ -82,6 +83,8 @@ class LobbyActions(
     val submitPassword: (String) -> Unit,
     val cancelPassword: () -> Unit,
     val create: (CreateForm) -> Unit,
+    /** Restarts Kino in another profile (C-3.9). */
+    val switchProfile: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,6 +100,7 @@ fun LobbyScreen(
     var nameDialog by rememberSaveable { mutableStateOf(false) }
     var createDialog by rememberSaveable { mutableStateOf(false) }
     var aboutDialog by rememberSaveable { mutableStateOf(false) }
+    var profileDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -106,6 +110,13 @@ fun LobbyScreen(
                         Image(painterResource(R.drawable.kino_logo), null, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)))
                         Spacer(Modifier.width(12.dp))
                         Text("Kino", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        // Another profile than the default is named, as Windows' title `Kino — <name>` (C-3.9).
+                        if (state.profile != Profiles.DEFAULT) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape, modifier = Modifier.semantics { contentDescription = "Profile ${state.profile}" }) {
+                                Text(state.profile, Modifier.padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 },
                 actions = {
@@ -152,7 +163,13 @@ fun LobbyScreen(
         }
     }
 
-    if (nameDialog) NameDialog(state.name, onSave = { actions.setName(it); nameDialog = false }, onDismiss = { nameDialog = false })
+    if (nameDialog) {
+        NameDialog(
+            state.name, onSave = { actions.setName(it); nameDialog = false }, onDismiss = { nameDialog = false },
+            profile = state.profile, onProfiles = { nameDialog = false; profileDialog = true },
+        )
+    }
+    if (profileDialog) ProfileDialog(state.profile, state.profiles, onSwitch = { profileDialog = false; actions.switchProfile(it) }, onDismiss = { profileDialog = false })
     if (createDialog) CreateDialog(state, onCreate = { actions.create(it); createDialog = false }, onDismiss = { createDialog = false })
     if (aboutDialog) AboutDialog(updates.current.ifEmpty { "?" }, onClose = { aboutDialog = false })
     state.password?.let { PasswordDialog(it, actions.submitPassword, actions.cancelPassword) }

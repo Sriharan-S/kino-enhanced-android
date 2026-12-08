@@ -10,17 +10,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,12 +39,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import me.sriharan.kino.core.identity.Profiles
 import me.sriharan.kino.core.protocol.CreateScreenRequest
 import me.sriharan.kino.data.LocalPrefs
 import kotlin.math.roundToInt
@@ -59,8 +68,12 @@ data class CreateForm(
     }
 }
 
+/**
+ * The name dialog (the web's texts), and under it this phone's profile (C-3.9) with **Switch…** when [onProfiles] is
+ * given.
+ */
 @Composable
-fun NameDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+fun NameDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit, profile: String = Profiles.DEFAULT, onProfiles: (() -> Unit)? = null) {
     var name by rememberSaveable { mutableStateOf(current) }
     val ok = name.trim().isNotEmpty()
     AlertDialog(
@@ -78,11 +91,89 @@ fun NameDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit)
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (ok) onSave(name) }),
                 )
+                if (onProfiles != null) {
+                    HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 8.dp))
+                    ProfileRow(profile, onProfiles)
+                }
             }
         },
         confirmButton = { TextButton(onClick = { onSave(name) }, enabled = ok) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The name dialog's last row: `Profile`, the profile's name, **Switch…**. */
+@Composable
+fun ProfileRow(profile: String, onProfiles: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Profile", style = MaterialTheme.typography.labelLarge)
+            Text(Profiles.label(profile), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onProfiles) { Text("Switch…") }
+    }
+}
+
+/**
+ * Profiles (C-3.9): each is a separate viewer on this phone, as Windows' `--profile` and the web's `?profile=`. Pick
+ * one, or type a new name; **Switch** restarts Kino in it (Android runs one Kino at a time).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileDialog(current: String, profiles: List<String>, onSwitch: (String) -> Unit, onDismiss: () -> Unit) {
+    BasicAlertDialog(onDismissRequest = onDismiss) { ProfileCard(current, profiles, onSwitch, onDismiss) }
+}
+
+/** The dialog's card (a card of its own, so it can be rendered in tests: a text field in a dialog window never idles). */
+@Composable
+fun ProfileCard(current: String, profiles: List<String>, onSwitch: (String) -> Unit, onDismiss: () -> Unit) {
+    var picked by rememberSaveable { mutableStateOf(current) }
+    var typed by rememberSaveable { mutableStateOf("") }
+    val fresh = Profiles.clean(typed)
+    val badName = typed.isNotBlank() && (fresh == null || fresh == Profiles.DEFAULT)
+    val target = if (typed.isNotBlank()) fresh?.takeIf { it != Profiles.DEFAULT } else picked
+    val canSwitch = target != null && target != current
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState())) {
+            Text("Profiles", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp))
+            Text(
+                "Each profile is a separate viewer on this phone, with its own name, screens and settings. Switching restarts Kino.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.size(8.dp))
+            Column(Modifier.selectableGroup()) {
+                profiles.forEach { p ->
+                    val on = typed.isBlank() && picked == p
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = on, role = Role.RadioButton) { picked = p; typed = "" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = on, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(Profiles.label(p) + if (p == current) " (in use)" else "", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 12.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it.take(Profiles.MAX_LENGTH) },
+                label = { Text("New profile") },
+                placeholder = { Text("e.g. 2") },
+                singleLine = true,
+                isError = badName,
+                supportingText = { Text("Letters, digits, - and _ (up to ${Profiles.MAX_LENGTH}).") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canSwitch) target?.let(onSwitch) }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = { target?.let(onSwitch) }, enabled = canSwitch) { Text("Switch") }
+            }
+        }
+    }
 }
 
 @Composable

@@ -6,11 +6,12 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import me.sriharan.kino.core.identity.Profiles
 import me.sriharan.kino.core.media.ResumePositions
 
-/** Resume positions (wiki Reference-Playlist-and-Media §11), on this device only and never backed up. */
-class ResumePrefs(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("kino_resume", Context.MODE_PRIVATE)
+/** Resume positions (wiki Reference-Playlist-and-Media §11), on this device only and never backed up; per profile. */
+class ResumePrefs(context: Context, profile: String = Profiles.DEFAULT) {
+    private val prefs: SharedPreferences = context.getSharedPreferences(Profiles.storeName("kino_resume", profile), Context.MODE_PRIVATE)
     private val _value = MutableStateFlow(ResumePositions.fromJson(prefs.getString(KEY, null)))
     val value: StateFlow<ResumePositions> = _value.asStateFlow()
 

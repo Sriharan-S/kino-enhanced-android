@@ -158,7 +158,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val context = LocalContext.current
     val activity = context as? Activity
     // Chat beyond the messages (pop-ups, reactions, unread, mute and hide here, GIFs), for as long as this session lasts.
-    val chatModel = remember(s) { ChatModel(s, ChatPrefs(context), (context.applicationContext as KinoApplication).http, scope, BuildConfig.GIPHY_API_KEY) }
+    val chatModel = remember(s) { ChatModel(s, ChatPrefs(context, (context.applicationContext as KinoApplication).profile), (context.applicationContext as KinoApplication).http, scope, BuildConfig.GIPHY_API_KEY) }
     LaunchedEffect(chatModel) { chatModel.run() }
     val chatUi by chatModel.state.collectAsStateWithLifecycle()
     val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE

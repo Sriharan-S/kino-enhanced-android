@@ -6,15 +6,16 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import me.sriharan.kino.core.identity.Profiles
 import me.sriharan.kino.core.media.PlayerPrefs
 
 /**
  * Picture, sound and subtitle preferences on this device ([PlayerPrefs], wiki Reference-Subtitles-View-and-Storage §7):
- * one JSON value under `player` in the app's `kino` SharedPreferences. Never sent, and left out of backups with the
+ * one JSON value under `player` in the profile's SharedPreferences (`kino`, or `kino.<profile>`). Never sent, and left out of backups with the
  * rest of the app's data.
  */
-class MediaPrefs(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("kino", Context.MODE_PRIVATE)
+class MediaPrefs(context: Context, profile: String = Profiles.DEFAULT) {
+    private val prefs: SharedPreferences = context.getSharedPreferences(Profiles.storeName("kino", profile), Context.MODE_PRIVATE)
     private val _value = MutableStateFlow(PlayerPrefs.fromJson(prefs.getString(KEY, null)))
     val value: StateFlow<PlayerPrefs> = _value.asStateFlow()
 

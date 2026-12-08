@@ -77,7 +77,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     private var lastItemId: String? = null
 
     /** Subtitles, audio track, picture and sound (MediaController.kt). */
-    val media = MediaController(app, player, MediaPrefs(app), viewModelScope)
+    val media = MediaController(app, player, MediaPrefs(app, app.profile), viewModelScope)
 
     private val _session = MutableStateFlow<ScreenSession?>(null)
     val session: StateFlow<ScreenSession?> = _session.asStateFlow()
@@ -109,7 +109,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     // ---- Resume positions (§11) and playing alone (§15) ----------------------------------------
 
-    private val resume = ResumePrefs(app)
+    private val resume = ResumePrefs(app, app.profile)
 
     /** Something played alone, outside a screen; [shown] is false while the lobby is in front of it. */
     data class SoloState(
