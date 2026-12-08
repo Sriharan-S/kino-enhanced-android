@@ -3,7 +3,10 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.3.0 — 2026-12-08
+
+Taps and keyboard shortcuts, and the app tested on an emulator in a screen against a theatre. Tested in CI (unit,
+screenshot and input tests, an emulator, a live theatre), not yet on a phone by hand.
 
 - **Tested on a device against a theatre:** CI now runs the app on an emulator in a screen on a local theatre, with a
   second viewer: the viewer count, chat, Add a link… and Play reaching the other viewer.
@@ -11,6 +14,8 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   fullscreen a tap first brings the controls back. With a keyboard, Kino's shortcuts work as on Windows and the web:
   Space or K, ←/→ 5 s, J/L 10 s, ↑/↓ volume, M mute, F fullscreen, Esc, N/P next and previous, Home restart (alone
   too, except N and P). Quick seeks add up.
+- **Fixed:** on a narrow phone the empty video's **Open files…** and **Add a link…** wrap instead of squeezing the
+  second one out; leaving or losing a screen is reported before the connection is gone (it could come a moment late).
 
 ## 0.2.0 — 2026-12-08
 
