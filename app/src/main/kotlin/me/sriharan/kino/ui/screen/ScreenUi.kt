@@ -319,7 +319,6 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
         item == null && state.canAdd -> Triple("Pick something to watch", "Open a video file from this phone. Everyone plays their own copy.", "Open files…" to actions.openFiles)
         item == null -> Triple("Waiting for the host", "Nothing is playing yet.", null)
         state.error != null -> Triple("Can't play here", state.error, if (item.isLocal) "Choose another copy…" to { actions.pickFor(item) } else null)
-        item.isYouTube -> Triple("YouTube isn't on Android yet", "This item plays on Windows and on the web for now.", null)
         item.isLocal && item.id !in state.mapping ->
             Triple("Choose your copy", "${item.name}${item.duration?.let { " · ${clock(it)}" } ?: ""}\nKino never sends video. Pick your own copy of this file.", "Choose file…" to { actions.pickFor(item) })
         state.zone == SyncZone.Waiting -> Triple(null, "Your copy has ended. Waiting for the others…", null)

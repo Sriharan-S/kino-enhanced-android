@@ -68,6 +68,10 @@ import kotlin.math.roundToInt
 data class MediaUiState(
     /** A file or link item is current (not YouTube): subtitles and the picture apply. */
     val available: Boolean = false,
+    /** A YouTube item is current: the Audio track sheet holds only the YouTube controls switch (§14.3). */
+    val youTube: Boolean = false,
+    /** YouTube's own controls are shown on this device. */
+    val youTubeControls: Boolean = false,
     /** Its file is loaded here, so its tracks are known and it can be remembered. */
     val loaded: Boolean = false,
     val subOptions: List<SubOption> = listOf(SubOption(SubChoice.Off, "Off")),
@@ -119,6 +123,7 @@ class MediaActions(
     val setVolume: (Double) -> Unit = {},
     val toggleMute: () -> Unit = {},
     val answerBoost: (Boolean) -> Unit = {},
+    val setYouTubeControls: (Boolean) -> Unit = {},
 )
 
 enum class MediaSheet { Subtitles, Audio, PictureAndSound }
@@ -211,6 +216,11 @@ private fun Swatch(hex: String) {
 @Composable
 private fun AudioSheet(m: MediaUiState, a: MediaActions, onDone: () -> Unit) {
     SheetTitle("Audio track")
+    if (m.youTube) {
+        // As Windows: during YouTube items the menu has only this (its gear sets quality and captions).
+        SwitchRow("Show YouTube's controls (quality, captions)", m.youTubeControls) { a.setYouTubeControls(it); onDone() }
+        return
+    }
     if (m.audioTracks.isEmpty()) {
         RadioRow("No audio track", selected = false, enabled = false) {}
     } else {
@@ -422,7 +432,7 @@ fun SubtitlesButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
 
 @Composable
 fun AudioTrackButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
-    IconButton(onClick = { open(MediaSheet.Audio) }, enabled = m.available) { Icon(KinoIcons.audioTrack, "Audio track") }
+    IconButton(onClick = { open(MediaSheet.Audio) }, enabled = m.available || m.youTube) { Icon(KinoIcons.audioTrack, "Audio track") }
 }
 
 @Composable

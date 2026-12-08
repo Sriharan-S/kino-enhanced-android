@@ -90,6 +90,7 @@ class MediaController(
         val offsetKey = SubtitleChoices.offsetKey(shown, b.subs, key)
         MediaUiState(
             available = item != null && !item.isYouTube,
+            youTube = item?.isYouTube == true,
             loaded = loaded != null,
             subOptions = SubtitleChoices.options(subTracks, b.subs, item?.id, item?.let { l.own[it.id] }),
             subShown = shown,

@@ -435,9 +435,9 @@ class ScreenSession(
             fun local(fileName: String, duration: Double?) = NewItem("local", fileName, duration)
             fun link(url: String, name: String, duration: Double? = null) = NewItem("url", name, duration, url)
 
-            /** `Media.YouTube.WatchUrl` on Windows (not ported yet): the watch page of [videoId]. */
+            /** The watch page of [videoId] ([me.sriharan.kino.core.media.YouTube.watchUrl]). */
             fun youTube(videoId: String, name: String, duration: Double? = null) =
-                NewItem("youtube", name, duration, "https://www.youtube.com/watch?v=$videoId")
+                NewItem("youtube", name, duration, me.sriharan.kino.core.media.YouTube.watchUrl(videoId))
         }
     }
 

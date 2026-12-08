@@ -208,8 +208,17 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setPropertyDouble("speed", speed)
     }
 
+    /** Kino's volume and whether it is muted (the viewer's or for a call): the YouTube player follows it (§14.3). */
+    data class Sound(val volume: Double, val muted: Boolean)
+
+    private val _sound = MutableStateFlow(Sound(100.0, false))
+    val soundFlow: StateFlow<Sound> = _sound.asStateFlow()
+
     /** libmpv's volume in percent (0–200; above 100 only after the viewer accepted the boost). */
-    fun setVolume(percent: Double) = mpv.setPropertyDouble("volume", percent)
+    fun setVolume(percent: Double) {
+        mpv.setPropertyDouble("volume", percent)
+        _sound.value = _sound.value.copy(volume = percent)
+    }
 
     private var userMuted = false
     private var focusMuted = false
@@ -218,6 +227,7 @@ class MpvPlayer(context: Context) : Playback {
     fun setMuted(muted: Boolean) {
         userMuted = muted
         mpv.setPropertyBoolean("mute", userMuted || focusMuted)
+        _sound.value = _sound.value.copy(muted = userMuted || focusMuted)
     }
 
     /** Muted while another app has the audio (a call, a voice note); playback carries on, in sync. Regaining the
@@ -225,6 +235,7 @@ class MpvPlayer(context: Context) : Playback {
     fun setFocusMuted(muted: Boolean) {
         focusMuted = muted
         mpv.setPropertyBoolean("mute", userMuted || focusMuted)
+        _sound.value = _sound.value.copy(muted = userMuted || focusMuted)
     }
 
     // ---- Picture (local only, wiki Reference-Subtitles-View-and-Storage §2.3) ---------------------

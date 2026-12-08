@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.ScreenSession
@@ -22,16 +23,20 @@ import me.sriharan.kino.core.SessionEvent
 import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
+import me.sriharan.kino.core.media.YouTube
 import me.sriharan.kino.core.net.ResolvedScreen
 import me.sriharan.kino.core.net.TheatreApi
 import me.sriharan.kino.core.net.TheatreEntry
 import me.sriharan.kino.core.protocol.CreateScreenRequest
 import me.sriharan.kino.core.protocol.Item
 import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.core.sync.PlaybackSwitch
+import me.sriharan.kino.core.sync.SyncSettings
 import me.sriharan.kino.data.MediaPrefs
 import me.sriharan.kino.player.MediaProbe
 import me.sriharan.kino.player.MpvPlayer
 import me.sriharan.kino.player.PlaybackService
+import me.sriharan.kino.player.YouTubePlayer
 import me.sriharan.kino.ui.friendlyError
 import me.sriharan.kino.ui.lobby.SessionStarter
 import kotlin.math.max
@@ -43,6 +48,23 @@ import kotlin.math.round
  */
 class ScreenController(private val app: KinoApplication) : ViewModel(), SessionStarter {
     val player = MpvPlayer(app)
+
+    /** YouTube items' player (§14); its WebView is made on the first YouTube item. */
+    val youtube = YouTubePlayer(app)
+
+    /** What the sync engine drives: libmpv, or the YouTube player while a YouTube item is current (§9.1). */
+    private val playback = PlaybackSwitch(player)
+
+    /** A YouTube item is current: the video area shows the YouTube player and the time comes from it. */
+    private val _youTubeActive = MutableStateFlow(false)
+    val youTubeActive: StateFlow<Boolean> = _youTubeActive.asStateFlow()
+
+    /** YouTube's own controls on this device (the Audio track sheet's switch). */
+    private val _youTubeControls = MutableStateFlow(false)
+    val youTubeControls: StateFlow<Boolean> = _youTubeControls.asStateFlow()
+    private var ytLoading: Pair<String, String>? = null // item id, video id
+    private var ytEndedFor: String? = null // the item this device has reported as ended (once per item, §10.2)
+    private var lastItemId: String? = null
 
     /** Subtitles, audio track, picture and sound (MediaController.kt). */
     val media = MediaController(app, player, MediaPrefs(app), viewModelScope)
@@ -82,13 +104,13 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     override suspend fun join(found: ResolvedScreen, name: String, password: String?) {
         leave(sendReason = false)
-        val s = ScreenSession.joinResolved(found.api, app.identity, player, found.screen, name, password, localNow)
+        val s = ScreenSession.joinResolved(found.api, app.identity, playback, found.screen, name, password, localNow)
         attach(s, found.theatre)
     }
 
     override suspend fun create(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String) {
         leave(sendReason = false)
-        val (s, created) = ScreenSession.create(api, app.identity, player, req, name, localNow)
+        val (s, created) = ScreenSession.create(api, app.identity, playback, req, name, localNow)
         app.prefs.rememberScreen(created.screenId)
         attach(s, theatre)
     }
@@ -109,6 +131,12 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         s.close()
         media.detach()
         player.stop()
+        youtube.stop()
+        playback.active = player
+        _youTubeActive.value = false
+        ytLoading = null
+        ytEndedFor = null
+        lastItemId = null
         loading = null
         loaded = null
         _candidates.value = emptyList()
@@ -140,9 +168,19 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             }
             launch { combine(s.currentItem, _mapping) { item, map -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
             launch { player.loadsFlow.collect { onFileLoaded(s) } }
+            // YouTube (§14): the requested video is ready, reached its end or can't play here.
+            launch { youtube.readyFlow.collect { onYouTubeReady(s, it) } }
+            launch { youtube.endedFlow.collect { onYouTubeEnded(s, it) } }
+            launch {
+                youtube.errorFlow.collect { e ->
+                    // Windows: the others then see "no file" for this viewer (§10.2).
+                    if (e != null && s.currentItem.value?.isYouTube == true) s.engine.loadedItemId = null
+                }
+            }
+            launch { player.soundFlow.collect { youtube.setSound(it.volume, it.muted) } }
             // The media notification: what plays and in which screen, kept up to date (wiki Reference-Player-Layout §19).
             launch {
-                combine(s.currentItem, s.screen, player.pausedFlow) { item, screen, paused -> Triple(item, screen, paused) }
+                combine(s.currentItem, s.screen, pausedFlow) { item, screen, paused -> Triple(item, screen, paused) }
                     .collect { (item, screen, paused) ->
                         PlaybackService.update(app, item?.name ?: screen?.name ?: "Kino", "${screen?.name ?: s.code.value} · ${theatre.name}", !paused)
                     }
@@ -159,14 +197,23 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     /** §9.1: which source plays for the current item; the engine drives the player only once it is loaded. */
     private fun ensureLoaded(s: ScreenSession, item: Item?, map: Map<String, LocalFile>) {
+        if (item?.id != lastItemId) {
+            lastItemId = item?.id
+            ytEndedFor = null // the theatre forgets who ended whenever the current item changes
+        }
         if (item == null) {
             s.engine.loadedItemId = null
             s.fileMismatch = false
+            useYouTube(s, false)
             return
         }
+        if (item.isYouTube) {
+            loadYouTube(s, item)
+            return
+        }
+        useYouTube(s, false)
         val source: String? = when {
             item.isLocal -> map[item.id]?.path
-            item.isYouTube -> null // YouTube on Android comes later
             else -> item.url
         }
         s.fileMismatch = item.isLocal && map[item.id]?.let { MediaMatch.compare(item, it) == MatchKind.MISMATCH } == true
@@ -187,6 +234,72 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         player.setPaused(true)
         player.load(source.toUri())
     }
+
+    // ---- YouTube (§14) -------------------------------------------------------------------------
+
+    /** Switches the engine, its settings and the video area between libmpv and the YouTube player (§9.1 steps 2–3). */
+    private fun useYouTube(s: ScreenSession, on: Boolean) {
+        if (_youTubeActive.value == on) return
+        _youTubeActive.value = on
+        if (on) {
+            player.stop() // libmpv is paused and hidden while a YouTube item is current
+            loading = null
+            loaded = null
+            playback.active = youtube
+            s.engine.settings = SyncSettings.YouTube
+        } else {
+            youtube.stop()
+            ytLoading = null
+            playback.active = player
+            s.engine.settings = SyncSettings.Default
+        }
+    }
+
+    private fun loadYouTube(s: ScreenSession, item: Item) {
+        useYouTube(s, true)
+        s.fileMismatch = false
+        val id = YouTube.videoId(item.url)
+        if (id == null) {
+            s.engine.loadedItemId = null
+            youtube.cantPlay(YouTube.INVALID_LINK)
+            reportEnded(s, item)
+            return
+        }
+        if (ytLoading == item.id to id) {
+            // Already asked for; it counts as loaded once the player has it.
+            if (youtube.readyFlow.value == id) s.engine.loadedItemId = item.id
+            return
+        }
+        ytLoading = item.id to id
+        s.engine.loadedItemId = null
+        youtube.load(id)
+    }
+
+    private fun onYouTubeReady(s: ScreenSession, videoId: String?) {
+        val item = s.currentItem.value ?: return
+        if (videoId != null && item.isYouTube && ytLoading == item.id to videoId) s.engine.loadedItemId = item.id
+    }
+
+    private fun onYouTubeEnded(s: ScreenSession, videoId: String) {
+        val item = s.currentItem.value ?: return
+        if (item.isYouTube && YouTube.videoId(item.url) == videoId) reportEnded(s, item)
+    }
+
+    /** YouTube items end when every viewer has reported the end, or can't play it here (§10.2): once per item. */
+    private fun reportEnded(s: ScreenSession, item: Item) {
+        if (ytEndedFor == item.id) return
+        ytEndedFor = item.id
+        viewModelScope.launch { runCatching { s.reportEnded(item.id) } }
+    }
+
+    fun setYouTubeControls(on: Boolean) {
+        _youTubeControls.value = on
+        youtube.setControls(on)
+    }
+
+    /** Paused, from whichever player is current. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pausedFlow = _youTubeActive.flatMapLatest { if (it) youtube.pausedFlow else player.pausedFlow }
 
     private fun onFileLoaded(s: ScreenSession) {
         val key = loading ?: return
@@ -218,7 +331,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         viewModelScope.launch { runCatching { s.seek(max(0.0, seconds)) } }
     }
 
-    fun seekBy(delta: Double) = seekTo((player.position ?: 0.0) + delta)
+    fun seekBy(delta: Double) = seekTo((playback.position ?: 0.0) + delta)
 
     /** Open files…: adds them to the playlist (as Windows); with no item playing, the first one plays. */
     fun addFiles(uris: List<Uri>) {
@@ -271,5 +384,6 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _session.value = null
         if (s != null) kotlinx.coroutines.runBlocking { s.close() }
         player.destroy()
+        youtube.destroy()
     }
 }

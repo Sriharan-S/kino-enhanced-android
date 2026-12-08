@@ -5,6 +5,11 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 
 ## Unreleased
 
+- **YouTube:** YouTube items play, in YouTube's own player (the IFrame player on kino.sriharan.me/yt, as Kino for
+  Windows), kept in step with everyone. Kino's volume (up to 100%) and mute apply; the Audio track button offers
+  **Show YouTube's controls (quality, captions)**. A video whose owner doesn't allow other apps, a private or removed
+  one, or an invalid link says why in the video area and never holds the screen up. Needs an up-to-date Android
+  System WebView.
 - **GIF search needs no key of your own:** Kino comes with its own GIPHY key, so the "GIPHY API key" form is gone and a
   key you saved before is forgotten. Builds without a key (your own, say) have no GIF button; pasting a GIF link and
   seeing others' GIFs work as before.

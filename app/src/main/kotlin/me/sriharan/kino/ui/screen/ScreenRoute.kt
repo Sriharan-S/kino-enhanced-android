@@ -11,9 +11,12 @@ import android.net.Uri
 import android.text.format.DateFormat
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -40,6 +44,7 @@ import me.sriharan.kino.core.protocol.Item
 import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.data.ChatPrefs
 import me.sriharan.kino.player.MpvPlayer
+import me.sriharan.kino.player.YouTubePlayer
 
 /** The video, drawn by libmpv into a SurfaceView. */
 @Composable
@@ -56,6 +61,35 @@ fun VideoSurface(player: MpvPlayer, modifier: Modifier = Modifier) {
             }
         },
     )
+}
+
+/**
+ * The YouTube player's WebView (wiki Reference-Playlist-and-Media §14.4). Unless YouTube's own controls are on, a layer
+ * over it takes every touch, so taps reach Kino's video area and never YouTube.
+ */
+@Composable
+fun YouTubeView(player: YouTubePlayer, controls: Boolean, modifier: Modifier = Modifier) {
+    val web by player.viewFlow.collectAsStateWithLifecycle()
+    Box(modifier) {
+        AndroidView(
+            modifier = Modifier.matchParentSize(),
+            factory = { context -> FrameLayout(context) },
+            update = { host ->
+                val v = web
+                if (v == null) {
+                    host.removeAllViews()
+                } else if (v.parent !== host) {
+                    (v.parent as? ViewGroup)?.removeView(v)
+                    host.removeAllViews()
+                    host.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+            },
+            onRelease = { host -> host.removeAllViews() }, // the WebView lives on with the screen, not this view
+        )
+        if (!controls) {
+            Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+        }
+    }
 }
 
 /** The media types the file pickers offer (any video or audio; libmpv plays practically every format). */
@@ -80,10 +114,19 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val chat by s.chat.collectAsStateWithLifecycle()
     val status by s.status.collectAsStateWithLifecycle()
     val reconnecting by s.reconnecting.collectAsStateWithLifecycle()
-    val position by controller.player.positionFlow.collectAsStateWithLifecycle()
-    val duration by controller.player.durationFlow.collectAsStateWithLifecycle()
-    val paused by controller.player.pausedFlow.collectAsStateWithLifecycle()
-    val error by controller.player.errorFlow.collectAsStateWithLifecycle()
+    // The time and errors come from whichever player is current: libmpv, or YouTube's for a YouTube item (§9.1).
+    val youTube by controller.youTubeActive.collectAsStateWithLifecycle()
+    val youTubeControls by controller.youTubeControls.collectAsStateWithLifecycle()
+    val mpvPosition by controller.player.positionFlow.collectAsStateWithLifecycle()
+    val mpvDuration by controller.player.durationFlow.collectAsStateWithLifecycle()
+    val mpvError by controller.player.errorFlow.collectAsStateWithLifecycle()
+    val ytPosition by controller.youtube.positionFlow.collectAsStateWithLifecycle()
+    val ytDuration by controller.youtube.durationFlow.collectAsStateWithLifecycle()
+    val ytError by controller.youtube.errorFlow.collectAsStateWithLifecycle()
+    val paused by controller.pausedFlow.collectAsStateWithLifecycle(true)
+    val position = if (youTube) ytPosition else mpvPosition
+    val duration = if (youTube) ytDuration else mpvDuration
+    val error = if (youTube) ytError else mpvError
     val notice by controller.notice.collectAsStateWithLifecycle()
     val media by controller.media.ui.collectAsStateWithLifecycle()
     // Any file: subtitle files rarely have a MIME type the picker knows; the extension is checked after (§1.2).
@@ -187,7 +230,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         fullscreen = fullscreen,
         isPrivate = screen?.isPrivate == true,
         chatUi = chatUi.copy(is24Hour = DateFormat.is24HourFormat(context)),
-        media = media.copy(isHost = self?.isHost == true, drift = status.drift, rate = status.rate),
+        media = media.copy(isHost = self?.isHost == true, drift = status.drift, rate = status.rate, youTubeControls = youTubeControls),
         roles = people.roles,
         coHosts = people.coHosts,
         screen = screen,
@@ -231,9 +274,10 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 setVolume = m::setVolume,
                 toggleMute = m::toggleMute,
                 answerBoost = m::answerBoost,
+                setYouTubeControls = controller::setYouTubeControls,
             ),
             people = people.actions,
         ),
-        video = { VideoSurface(controller.player, Modifier) },
+        video = { if (youTube) YouTubeView(controller.youtube, youTubeControls) else VideoSurface(controller.player, Modifier) },
     )
 }

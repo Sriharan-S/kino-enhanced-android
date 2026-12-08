@@ -101,6 +101,12 @@ class MediaScreenshotTest {
 
     @Test fun audioSheetNone() = sheet("sheet-audio-none-dark", MediaSheet.Audio, media.copy(audioTracks = emptyList()))
 
+    /** During a YouTube item the Audio track sheet has only YouTube's controls switch (§14.3). */
+    @Test fun audioSheetYouTube() = sheet(
+        "sheet-audio-youtube-dark", MediaSheet.Audio,
+        MediaUiState(available = false, youTube = true, youTubeControls = true),
+    )
+
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun pictureSheet() = sheet("sheet-picture-dark", MediaSheet.PictureAndSound)
 
@@ -136,6 +142,31 @@ class MediaScreenshotTest {
             KinoTheme(dark = true) { ScreenUi(screen.copy(fullscreen = true, playing = false), ScreenActions({}, {}, {}, {}, {}, {}, {}, {}, {})) {} }
         }
         compose.onRoot().captureRoboImage("build/screenshots/screen-fullscreen-sync-details-dark.png")
+    }
+
+    private val yt = Item("i2", "youtube", "Big Buck Bunny 60fps 4K", 634.0, "https://www.youtube.com/watch?v=aqz-KE-bpKQ")
+    private val ytScreen = screen.copy(
+        item = yt, playlist = listOf(ep1, yt), position = 75.0, duration = 634.6,
+        media = MediaUiState(available = false, youTube = true),
+    )
+
+    /** A YouTube item playing: no subtitles or picture, the Audio track button stays for YouTube's controls. */
+    @Test fun youTubePlaying() {
+        compose.setContent { KinoTheme(dark = true) { ScreenUi(ytScreen, ScreenActions({}, {}, {}, {}, {}, {}, {}, {}, {})) {} } }
+        compose.onRoot().captureRoboImage("build/screenshots/screen-youtube-dark.png")
+    }
+
+    /** The owner doesn't allow other apps: "Can't play here" with Windows' text (§14.3). */
+    @Test fun youTubeNotAllowed() {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                ScreenUi(
+                    ytScreen.copy(error = "The owner of this YouTube video doesn't allow it to be played in other apps.", zone = SyncZone.NoFile),
+                    ScreenActions({}, {}, {}, {}, {}, {}, {}, {}, {}),
+                ) {}
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/screen-youtube-not-allowed-dark.png")
     }
 
     /** The Audio track bottom sheet open over the screen (the whole window, the sheet's own window included). */
