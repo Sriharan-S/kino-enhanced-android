@@ -95,6 +95,9 @@ fun YouTubeView(player: YouTubePlayer, controls: Boolean, modifier: Modifier = M
 /** The media types the file pickers offer (any video or audio; libmpv plays practically every format). */
 private val MEDIA_TYPES = arrayOf("video/*", "audio/*")
 
+/** Open files… and Match my files…: media, and subtitle files picked with them for "Next to the video" (C-17.2). */
+private val FILE_TYPES = MEDIA_TYPES + arrayOf("application/x-subrip", "text/vtt", "text/x-ssa", "text/x-ass")
+
 /**
  * Collects the session and the player into [ScreenUiState] and shows [ScreenUi]. The fullscreen button locks the
  * orientation it asks for (as video players do); leaving the screen releases it.
@@ -270,9 +273,9 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             togglePlay = controller::togglePlay,
             seekTo = controller::seekTo,
             seekBy = controller::seekBy,
-            openFiles = { openFiles.launch(MEDIA_TYPES) },
+            openFiles = { openFiles.launch(FILE_TYPES) },
             addFolder = { folderAdds = true; pickFolder.launch(null) },
-            matchFiles = { matchFiles.launch(MEDIA_TYPES) },
+            matchFiles = { matchFiles.launch(FILE_TYPES) },
             matchFolder = { folderAdds = false; pickFolder.launch(null) },
             pickFor = { target -> pickingFor = target; pickOne.launch(MEDIA_TYPES) },
             playItem = { target -> if (s.can(Permissions.PLAYBACK_SKIP)) scope.launch { runCatching { s.playItem(target.id) } } },

@@ -19,6 +19,12 @@ object FolderMedia {
     fun <T> pick(entries: List<Entry<T>>): List<Entry<T>> =
         entries.filter { !it.isFolder && isMedia(it.name, it.mime) }.sortedWith { a, b -> MediaMatch.naturalCompare(a.name, b.name) }
 
+    /** The folder's subtitle files (top level), for "Next to the video" (C-17.2). */
+    fun <T> subtitles(entries: List<Entry<T>>): List<Entry<T>> = entries.filter { !it.isFolder && BesideSubtitles.isSubtitle(it.name) }
+
+    /** Only subtitle files were picked: they wait for their video (C-17.2). */
+    const val SUBTITLES_KEPT = "Subtitle files are offered under Subtitles when their video plays."
+
     const val EMPTY_FOLDER = "No media files in that folder."
     const val NOTHING_TO_MATCH = "There are no files on the playlist to match yet."
 

@@ -13,6 +13,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   "This file's sound uses the DTS codec, which Kino can't decode on this device") in a notice that stays, and a file
   that doesn't play at all says whether its format wasn't recognised, it couldn't be opened, or which codec failed.
   Tested by unit and screenshot tests, not yet on a phone by hand.
+- **Subtitles next to the video:** a subtitle file named after the video (Film.srt or Film.en.srt for Film.mkv) is offered
+  under Subtitles as "Next to the video" when it reaches Kino with the video: picked together in Open files… or Match
+  my files…, or in the folder you add or match. It is never turned on by itself. Tested by unit and screenshot tests,
+  not yet on a phone by hand.
 
 ## 0.3.3 — 2026-12-09
 

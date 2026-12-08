@@ -97,6 +97,18 @@ class MediaScreenshotTest {
         MediaUiState(available = true, loaded = true), dark = false,
     )
 
+    /** A same-named subtitle file that came with the video (C-17.2): offered, not on. */
+    @Test fun subtitlesSheetBeside() = sheet(
+        "sheet-subtitles-beside-dark", MediaSheet.Subtitles,
+        MediaUiState(
+            available = true, loaded = true,
+            subOptions = listOf(
+                SubOption(SubChoice.Off, "Off"),
+                SubOption(SubChoice.Beside("The Show S01E01.en.srt", "content://x"), "Next to the video: The Show S01E01.en.srt"),
+            ),
+        ),
+    )
+
     @Test fun audioSheet() = sheet("sheet-audio-dark", MediaSheet.Audio)
 
     @Test fun audioSheetNone() = sheet("sheet-audio-none-dark", MediaSheet.Audio, media.copy(audioTracks = emptyList()))

@@ -85,6 +85,55 @@ class SubtitleTests {
     }
 
     @Test
+    fun a_same_named_file_is_offered_until_it_is_your_file() {
+        val near = SubChoice.Beside("Film.en.srt", "content://x/Film.en.srt")
+        assertEquals(
+            listOf("Off", "Next to the video: Film.en.srt"),
+            SubtitleChoices.options(emptyList(), emptyList(), "i1", null, near).map { it.label },
+        )
+        // Chosen, it is loaded as your file and the offer goes.
+        assertEquals(
+            listOf("Off", "Your file: Film.en.srt"),
+            SubtitleChoices.options(emptyList(), emptyList(), "i1", SubChoice.Own("Film.en.srt", "/c/Film.en.srt"), near).map { it.label },
+        )
+        assertEquals("file:Film.en.srt", SubtitleChoices.offsetKey(near, emptyList(), null))
+    }
+
+    @Test
+    fun same_named_files_match_as_on_the_web() {
+        for (sub in listOf("Film.srt", "film.EN.srt", "Film.pt-br.srt", "Film.eng.ass", "FILM.vtt")) {
+            assertEquals(sub, true, BesideSubtitles.matchesVideo(sub, "Film.mkv"))
+        }
+        for (sub in listOf("Film.eng.forced.srt", "Film.English.srt", "Film 2.srt", "Other.srt")) {
+            assertEquals(sub, false, BesideSubtitles.matchesVideo(sub, "Film.mkv"))
+        }
+        assertEquals(true, BesideSubtitles.isSubtitle("a.SRT"))
+        assertEquals(false, BesideSubtitles.isSubtitle("a.txt"))
+    }
+
+    @Test
+    fun the_first_kept_file_for_the_video_and_a_later_one_replaces_its_name() {
+        var kept = BesideSubtitles.keep(emptyList(), listOf("Film.en.srt" to 1, "Other.srt" to 2))
+        kept = BesideSubtitles.keep(kept, listOf("Film.en.srt" to 3, "Film.srt" to 4))
+        assertEquals(listOf("Other.srt" to 2, "Film.en.srt" to 3, "Film.srt" to 4), kept)
+        assertEquals("Film.en.srt" to 3, BesideSubtitles.forVideo(kept, "Film.mkv"))
+        assertEquals(null, BesideSubtitles.forVideo(kept, "Show.mkv"))
+        assertEquals(null, BesideSubtitles.forVideo(kept, null))
+    }
+
+    @Test
+    fun a_folder_gives_its_subtitle_files_too() {
+        val entries = listOf(
+            FolderMedia.Entry("Film.mkv", "video/x-matroska", false, 1),
+            FolderMedia.Entry("Film.en.srt", null, false, 2),
+            FolderMedia.Entry("Extras", null, true, 3),
+            FolderMedia.Entry("notes.txt", "text/plain", false, 4),
+        )
+        assertEquals(listOf("Film.en.srt"), FolderMedia.subtitles(entries).map { it.name })
+        assertEquals(listOf("Film.mkv"), FolderMedia.pick(entries).map { it.name })
+    }
+
+    @Test
     fun with_no_choice_the_list_shows_what_libmpv_picked() {
         assertEquals(SubChoice.Embedded(1), SubtitleChoices.shown(null, tracks))
         assertEquals(SubChoice.Off, SubtitleChoices.shown(null, tracks.filter { !it.selected || it.type != "sub" }))

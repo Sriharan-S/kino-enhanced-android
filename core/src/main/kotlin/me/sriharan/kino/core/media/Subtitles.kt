@@ -26,17 +26,69 @@ sealed interface SubChoice {
 
     /** This viewer's own file: its name, and where the app keeps its copy. */
     data class Own(val name: String, val path: String) : SubChoice
+
+    /**
+     * A same-named subtitle file that came with the video (C-17.2): picked with it, in its folder, or shared to Kino
+     * with it. Offered, never turned on by itself; choosing it loads it as [Own]. [ref] is where to read it (a URI).
+     */
+    data class Beside(val name: String, val ref: String) : SubChoice
+}
+
+/** Same-named subtitle files (C-17.2, the web's `matchesVideo`, wiki Reference-Subtitles-View-and-Storage §1.2). */
+object BesideSubtitles {
+    /** The subtitle formats Kino reads, by extension. */
+    val extensions = setOf(".srt", ".vtt", ".ass", ".ssa")
+
+    fun isSubtitle(name: String): Boolean {
+        val dot = name.lastIndexOf('.')
+        return dot >= 0 && name.substring(dot).lowercase() in extensions
+    }
+
+    private val language = Regex("\\.[a-z]{2,3}(-[a-z]{2})?$")
+
+    private fun base(name: String) = name.replace(Regex("\\.[^.]+$"), "").lowercase()
+
+    /**
+     * `Film.srt`, `film.EN.srt` and `Film.pt-br.srt` belong to `Film.mkv`; `Film.eng.forced.srt` and
+     * `Film.English.srt` don't: the bases (without the last extension, lower case) are equal, or are once one trailing
+     * `.xx`, `.xxx`, `.xx-yy` or `.xxx-yy` is taken off the subtitle's.
+     */
+    fun matchesVideo(subName: String, videoName: String): Boolean {
+        val sub = base(subName)
+        val video = base(videoName)
+        return sub == video || sub.replace(language, "") == video
+    }
+
+    /** The first kept file that belongs to [videoName] (the web keeps them in the order they came). */
+    fun <T> forVideo(kept: List<Pair<String, T>>, videoName: String?): Pair<String, T>? =
+        videoName?.let { v -> kept.firstOrNull { isSubtitle(it.first) && matchesVideo(it.first, v) } }
+
+    /** Keeps [new] files after [kept]; a file with the same name as a kept one replaces it (the web's rule). */
+    fun <T> keep(kept: List<Pair<String, T>>, new: List<Pair<String, T>>): List<Pair<String, T>> {
+        val names = new.map { it.first }.toSet()
+        return kept.filter { it.first !in names } + new.distinctBy { it.first }
+    }
 }
 
 data class SubOption(val choice: SubChoice, val label: String)
 
 /** The Subtitles sheet's rules (wiki Reference-Subtitles-View-and-Storage §1.2–§1.5), pure so they are tested. */
 object SubtitleChoices {
-    /** Off · In the file: {label} (each) · Shared by {fromName}: {name} (each, this item) · Your file: {name}. */
-    fun options(tracks: List<MediaTrack>, shared: List<SubMeta>, itemId: String?, own: SubChoice.Own?): List<SubOption> = buildList {
+    /**
+     * Off · In the file: {label} (each) · Shared by {fromName}: {name} (each, this item) · Next to the video: {name}
+     * (hidden once it is your file) · Your file: {name}.
+     */
+    fun options(
+        tracks: List<MediaTrack>,
+        shared: List<SubMeta>,
+        itemId: String?,
+        own: SubChoice.Own?,
+        beside: SubChoice.Beside? = null,
+    ): List<SubOption> = buildList {
         add(SubOption(SubChoice.Off, "Off"))
         tracks.filter { it.type == "sub" && !it.external }.forEach { add(SubOption(SubChoice.Embedded(it.id), "In the file: ${it.label}")) }
         if (itemId != null) shared.filter { it.itemId == itemId }.forEach { add(SubOption(SubChoice.Shared(it.id), "Shared by ${it.fromName}: ${it.name}")) }
+        if (beside != null && beside.name != own?.name) add(SubOption(beside, "Next to the video: ${beside.name}"))
         own?.let { add(SubOption(it, "Your file: ${it.name}")) }
     }
 
@@ -63,6 +115,7 @@ object SubtitleChoices {
     fun offsetKey(choice: SubChoice, subs: List<SubMeta>, mediaKey: String?): String? = when (choice) {
         SubChoice.Off -> null
         is SubChoice.Own -> "file:${choice.name}"
+        is SubChoice.Beside -> "file:${choice.name}"
         is SubChoice.Shared -> subs.firstOrNull { it.id == choice.id }?.let { "file:${it.name}" }
         is SubChoice.Embedded -> mediaKey?.let { "track:$it#${choice.trackId}" }
     }

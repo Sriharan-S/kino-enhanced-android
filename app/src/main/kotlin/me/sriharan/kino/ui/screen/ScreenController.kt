@@ -22,7 +22,9 @@ import me.sriharan.kino.core.DiagReport
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
+import me.sriharan.kino.core.media.BesideSubtitles
 import me.sriharan.kino.core.media.FolderMedia
+import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.LinkItems
 import me.sriharan.kino.core.media.PlayerPrefs
 import me.sriharan.kino.core.media.RelativeSeek
@@ -94,6 +96,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     /** Files picked for an item by hand (item id → file), forgotten when the item leaves the playlist. */
     private val _manual = MutableStateFlow<Map<String, LocalFile>>(emptyMap())
+
+    /** Subtitle files that came with videos (name → URI), for "Next to the video" (C-17.2); per screen. */
+    private val _beside = MutableStateFlow<List<Pair<String, String>>>(emptyList())
 
     /** Item id → this device's file for it (§5.2). */
     private val _mapping = MutableStateFlow<Map<String, LocalFile>>(emptyMap())
@@ -329,6 +334,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         loading = null
         loaded = null
         _candidates.value = emptyList()
+        _beside.value = emptyList()
         _manual.value = emptyMap() // item ids are per screen
         _mapping.value = emptyMap()
         _notice.value = null
@@ -360,6 +366,13 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             }
             launch { combine(s.currentItem, _mapping) { item, map -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
             launch { player.loadsFlow.collect { onFileLoaded(s) } }
+            // A same-named subtitle file that came with the current item's file (C-17.2): offered under Subtitles.
+            launch {
+                combine(s.currentItem, _mapping, _beside) { item, map, kept ->
+                    val file = item?.takeIf { it.isLocal }?.let { map[it.id] }
+                    BesideSubtitles.forVideo(kept, file?.name)?.let { SubChoice.Beside(it.first, it.second) }
+                }.collect { media.setBeside(it) }
+            }
             // A codec this device can't decode (C-15.2): named in a notice that stays until OK or another item.
             launch { player.problemFlow.collect { p -> if (p != null) showNotice(p) } }
             // YouTube (§14): the requested video is ready, reached its end or can't play here.
@@ -553,7 +566,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     /** Add folder… (add) or Match a folder… (match only): the folder's top-level media files, in natural order (§4.2). */
     fun offerFolder(tree: Uri, add: Boolean) {
         viewModelScope.launch {
-            val files = FolderFiles.list(app, tree)
+            val listing = FolderFiles.list(app, tree)
+            keepBeside(listing.subtitles.map { it.name to it.ref.toString() })
+            val files = listing.media
             if (files.isEmpty()) {
                 showNotice(FolderMedia.EMPTY_FOLDER)
                 return@launch
@@ -564,7 +579,22 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     private fun offer(uris: List<Uri>, add: Boolean) {
         if (uris.isEmpty()) return
-        viewModelScope.launch { offerNow(uris, add) }
+        viewModelScope.launch {
+            val media = withoutSubtitles(uris)
+            if (media.isNotEmpty()) offerNow(media, add) else showNotice(FolderMedia.SUBTITLES_KEPT, clearAfterMs = 6000)
+        }
+    }
+
+    /** Subtitle files picked with videos are kept for "Next to the video" (C-17.2); the rest are returned. */
+    private suspend fun withoutSubtitles(uris: List<Uri>): List<Uri> {
+        val named = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.map { it to (MediaProbe.displayName(app, it) ?: "") } }
+        val (subs, rest) = named.partition { BesideSubtitles.isSubtitle(it.second) }
+        keepBeside(subs.map { it.second to it.first.toString() })
+        return rest.map { it.first }
+    }
+
+    private fun keepBeside(files: List<Pair<String, String>>) {
+        if (files.isNotEmpty() && _session.value != null) _beside.value = BesideSubtitles.keep(_beside.value, files)
     }
 
     /**

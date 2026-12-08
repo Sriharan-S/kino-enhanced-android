@@ -65,6 +65,13 @@ class MediaController(
     )
 
     private val local = MutableStateFlow(Local())
+
+    /** The current item's same-named subtitle file, if one came with its file (C-17.2; ScreenController finds it). */
+    private val beside = MutableStateFlow<SubChoice.Beside?>(null)
+
+    fun setBeside(b: SubChoice.Beside?) {
+        beside.value = b
+    }
     private val session = MutableStateFlow<ScreenSession?>(null)
     private var watching: Job? = null
 
@@ -80,7 +87,7 @@ class MediaController(
     }
 
     /** Everything the three sheets and the sync details show. */
-    val ui: StateFlow<MediaUiState> = combine(prefs.value, player.tracksFlow, local, bits) { p, tracks, l, b ->
+    val ui: StateFlow<MediaUiState> = combine(prefs.value, player.tracksFlow, local, bits, beside) { p, tracks, l, b, near ->
         val item = b.item
         val loaded = l.loaded?.takeIf { it.id == item?.id }
         val key = loaded?.let(PlayerPrefs::mediaKey)
@@ -92,7 +99,7 @@ class MediaController(
             available = item != null && !item.isYouTube,
             youTube = item?.isYouTube == true,
             loaded = loaded != null,
-            subOptions = SubtitleChoices.options(subTracks, b.subs, item?.id, item?.let { l.own[it.id] }),
+            subOptions = SubtitleChoices.options(subTracks, b.subs, item?.id, item?.let { l.own[it.id] }, near.takeIf { loaded != null }),
             subShown = shown,
             canShareSubs = canShare,
             shareSubs = l.share,
@@ -158,6 +165,8 @@ class MediaController(
     // ---- Subtitles ----------------------------------------------------------------------------
 
     fun chooseSubtitle(choice: SubChoice) {
+        // "Next to the video": read like Load a file…, so it becomes "Your file" (and is shared if the box is ticked).
+        if (choice is SubChoice.Beside) return loadSubtitle(Uri.parse(choice.ref))
         val item = session.value?.currentItem?.value ?: return
         local.update { it.copy(choices = it.choices + (item.id to choice), status = null) }
         applyChoice(choice)
@@ -246,6 +255,7 @@ class MediaController(
                     SubChoice.Off -> player.selectSubtitle(null)
                     is SubChoice.Embedded -> player.selectSubtitle(choice.trackId)
                     is SubChoice.Own -> player.showSubtitleFile(choice.path)
+                    is SubChoice.Beside -> Unit // never kept as a choice: chosen, it is loaded as Own
                     is SubChoice.Shared -> sharedFile(s, choice.id)?.let { player.showSubtitleFile(it.path) }
                 }
             } catch (e: Exception) {

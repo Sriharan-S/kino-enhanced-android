@@ -10,11 +10,13 @@ import me.sriharan.kino.core.media.FolderMedia
 
 /**
  * A folder picked with the system's folder picker (a document tree): its top-level media files, in natural order
- * (wiki Reference-Playlist-and-Media §4.2). Subfolders are skipped, as on Windows and the web. The files can be read
- * for as long as Kino runs; nothing is kept after.
+ * (wiki Reference-Playlist-and-Media §4.2), and its subtitle files for "Next to the video" (C-17.2). Subfolders are
+ * skipped, as on Windows and the web. The files can be read for as long as Kino runs; nothing is kept after.
  */
 object FolderFiles {
-    suspend fun list(context: Context, tree: Uri): List<FolderMedia.Entry<Uri>> = withContext(Dispatchers.IO) {
+    class Listing(val media: List<FolderMedia.Entry<Uri>>, val subtitles: List<FolderMedia.Entry<Uri>>)
+
+    suspend fun list(context: Context, tree: Uri): Listing = withContext(Dispatchers.IO) {
         val entries = mutableListOf<FolderMedia.Entry<Uri>>()
         try {
             val parent = DocumentsContract.getTreeDocumentId(tree)
@@ -40,6 +42,6 @@ object FolderFiles {
             // A provider that went away or refused: as an empty folder.
             Diag.add("media", "folder listing failed: ${e.javaClass.simpleName}")
         }
-        FolderMedia.pick(entries)
+        Listing(FolderMedia.pick(entries), FolderMedia.subtitles(entries))
     }
 }
