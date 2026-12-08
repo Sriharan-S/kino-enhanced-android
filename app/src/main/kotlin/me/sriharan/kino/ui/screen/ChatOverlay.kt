@@ -2,7 +2,8 @@ package me.sriharan.kino.ui.screen
 
 import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -39,7 +44,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import me.sriharan.kino.core.chat.ChatColors
 import me.sriharan.kino.core.chat.ChatRules
 import me.sriharan.kino.core.protocol.ChatMessage
 import me.sriharan.kino.ui.KinoIcons
@@ -59,8 +68,8 @@ import kotlin.math.roundToInt
 /** The labels on reactions and GIF pop-ups: white on black at 55 %, flat (Windows `#8C000000`, web `rgb(0 0 0 / .55)`). */
 private val Shade = Color(0x8C000000)
 
-/** A text pop-up's card: the dark theme's container at 85 %, as Windows' `#D8181A26`; the video is always dark behind. */
-private val PopCard = KinoDarkColors.surfaceContainer.copy(alpha = 0.85f)
+/** A pop-up's bubble: flat #141218 at 85 % (no gradient), the same on every platform. */
+private val Bubble = Color(0xD9141218)
 private val PopText = KinoDarkColors.onSurface
 
 /** Windows' reaction box: 120 × 120, its centre at a random 8–78 % across (§6.3). */
@@ -72,21 +81,24 @@ private val ReactionBox = 120.dp
  * never take touches; a pop-up's body opens the chat and its button mutes the sender's pop-ups.
  */
 @Composable
-fun ChatOverlay(chat: ChatUiState, actions: ChatActions, openChat: () -> Unit, modifier: Modifier = Modifier, bottomInset: Dp = 0.dp) {
+fun ChatOverlay(chat: ChatUiState, actions: ChatActions, openChat: () -> Unit, modifier: Modifier = Modifier, bottomInset: Dp = 0.dp, topInset: Dp = 0.dp) {
     if (chat.pops.isEmpty() && chat.reactions.isEmpty()) return
-    BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
+    // Below the fullscreen top bar while it shows ([topInset]): a tall stack is cut off there, not under the bar.
+    BoxWithConstraints(modifier.fillMaxSize().padding(top = topInset).clipToBounds()) {
         var popsWidth by remember { mutableIntStateOf(0) }
         val animations = rememberAnimationsOn()
-        for (r in chat.reactions) key(r.key) { Reaction(r, if (chat.pops.isEmpty()) null else popsWidth, bottomInset, animations) }
         if (chat.pops.isNotEmpty()) {
             // A GIF must leave room for the others in the small portrait video.
-            val gifMaxH = min(130.dp, maxHeight * 0.45f)
+            val gifMaxH = min(120.dp, maxHeight * 0.45f)
             Column(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = 12.dp + bottomInset)
-                    .widthIn(max = min(340.dp, maxWidth - 24.dp))
+                // Taller than the video (three pop-ups in the small portrait video): it grows upwards and the oldest is cut
+                // off at the top, so the newest always shows.
+                Modifier.align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 12.dp + bottomInset)
+                    .wrapContentHeight(Alignment.Bottom, unbounded = true)
+                    .widthIn(max = min(320.dp, maxWidth * 0.8f))
                     .onSizeChanged { popsWidth = it.width },
-                horizontalAlignment = Alignment.End,
+                horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 for (p in chat.pops) key(p.key) {
@@ -95,6 +107,8 @@ fun ChatOverlay(chat: ChatUiState, actions: ChatActions, openChat: () -> Unit, m
                 }
             }
         }
+        // Over the pop-ups when they meet (the narrow portrait video): reactions take no touches and leave in 3 s.
+        for (r in chat.reactions) key(r.key) { Reaction(r, if (chat.pops.isEmpty()) null else popsWidth, bottomInset, animations) }
     }
 }
 
@@ -114,13 +128,13 @@ private fun BoxWithConstraintsScope.Reaction(r: FloatingReaction, popsWidthPx: I
     val x = remember(r.key, popsWidthPx?.let { it > 0 }) {
         with(density) {
             val box = ReactionBox.toPx()
-            var span = widthPx * 0.78f
-            // Left of any chat pop-ups, so a reaction never sits on their buttons.
-            val start = widthPx * 0.08f
+            val span = widthPx * 0.78f
+            // Right of any chat pop-ups (bottom-left), so a reaction never sits on them.
+            var start = widthPx * 0.08f
             if (popsWidthPx != null) {
-                val left = widthPx - 12.dp.toPx() - popsWidthPx - 8.dp.toPx() - box / 2
-                // The narrow portrait video can leave no room beside a wide pop-up: then the whole range, under the cards.
-                if (left - start >= box) span = min(span, left)
+                val right = 12.dp.toPx() + popsWidthPx + 8.dp.toPx() + box / 2
+                // The narrow portrait video can leave no room beside a wide pop-up: then the whole range, over the cards.
+                if (span - right >= box) start = max(start, right)
             }
             (start + r.spot * max(0f, span - start) - box / 2).coerceIn(0f, max(0f, widthPx - box))
         }
@@ -152,46 +166,55 @@ private fun BoxWithConstraintsScope.Reaction(r: FloatingReaction, popsWidthPx: I
     }
 }
 
-/** One pop-up: a GIF on its own with the name on it, or a card with the name and up to 3 lines (§7.4, §7.5). */
+/**
+ * One pop-up (owner design 2026-12-08, the same on every platform): a flat dark bubble with the sender's avatar (their
+ * initial on their colour), their name in that colour, and the message (up to 3 lines) or the GIF (at most 160 × 120).
+ * A tap opens the chat; a long press offers "Mute pop-ups from <name>".
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Pop(m: ChatMessage, gifMaxH: Dp, openChat: () -> Unit, mute: () -> Unit) {
     val name = m.name ?: ""
     val muteLabel = "Mute pop-ups from $name"
+    val colour = Color(ChatColors.colour(m.from))
     val gif = m.gif?.takeIf { ChatRules.isGifLink(it.url) }
-    if (gif != null) {
-        val (w, h) = ChatRules.fitGif(gif.width, gif.height, 180.0, gifMaxH.value.toDouble())
-        Box(Modifier.size(w.dp, h.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Open chat", onClick = openChat)) {
-            GifImage(gif.url, gif.title ?: "GIF", Modifier.fillMaxSize(), ContentScale.Crop)
-            Text(
-                name,
-                Modifier.align(Alignment.BottomStart).padding(6.dp).background(Shade, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            // Always shown: a phone has no hover (the web shows it on hover only).
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(4.dp).size(32.dp).clip(CircleShape).background(Shade)
-                    .clickable(onClickLabel = muteLabel, onClick = mute).semantics { contentDescription = muteLabel },
-                contentAlignment = Alignment.Center,
-            ) { Icon(KinoIcons.mute, null, Modifier.size(16.dp), tint = Color.White) }
+    val said = if (m.gif != null) "$name sent a GIF" else "$name: ${m.text ?: ""}"
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(16.dp)).background(Bubble)
+                .combinedClickable(
+                    onClickLabel = "Open the chat",
+                    onClick = openChat,
+                    onLongClickLabel = muteLabel,
+                    onLongClick = { menu = true },
+                )
+                .clearAndSetSemantics {
+                    contentDescription = said
+                    onClick("Open the chat") { openChat(); true }
+                    onLongClick(muteLabel) { menu = true; true }
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(colour), contentAlignment = Alignment.Center) {
+                Text(ChatColors.initial(name), color = Color(ChatColors.ON_AVATAR), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+            Column(Modifier.padding(start = 8.dp).weight(1f, fill = false)) {
+                Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colour, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (gif != null) {
+                    val (w, h) = ChatRules.fitGif(gif.width, gif.height, 160.0, gifMaxH.value.toDouble())
+                    GifImage(gif.url, gif.title ?: "GIF", Modifier.padding(top = 4.dp).size(w.dp, h.dp).clip(RoundedCornerShape(12.dp)), ContentScale.Crop)
+                } else {
+                    Text(
+                        if (m.gif != null) ChatRules.SENT_A_GIF else m.text ?: "",
+                        style = MaterialTheme.typography.bodyMedium, color = PopText, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-        return
-    }
-    Row(
-        Modifier.clip(RoundedCornerShape(12.dp)).background(PopCard).clickable(onClickLabel = "Open chat", onClick = openChat)
-            .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        // Clear of the button's 48 dp touch area, so a tap on a short message opens the chat.
-        Column(Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
-            Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (m.gif != null) ChatRules.SENT_A_GIF else m.text ?: "",
-                style = MaterialTheme.typography.bodySmall, color = PopText, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            )
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(text = { Text(muteLabel) }, leadingIcon = { Icon(KinoIcons.mute, null) }, onClick = { menu = false; mute() })
         }
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = muteLabel, onClick = mute).semantics { contentDescription = muteLabel },
-            contentAlignment = Alignment.Center,
-        ) { Icon(KinoIcons.mute, null, Modifier.size(16.dp), tint = Color.White.copy(alpha = 0.7f)) }
     }
 }
