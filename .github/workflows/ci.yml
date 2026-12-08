@@ -94,15 +94,23 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.kinoTheatre=http://10.0.2.2:8787 --console=plain
+          # Gradle's output and the app's crash log go to files, so a failure can be shown as annotations below.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.kinoTheatre=http://10.0.2.2:8787 --console=plain > device.log 2>&1 || { adb logcat -d -b crash > crash.log; adb logcat -d -s TestRunner:* AndroidRuntime:* > runner.log; tail -60 device.log; exit 1; }
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: device-reports
-          path: app/build/reports/androidTests
+          path: |
+            app/build/reports/androidTests
+            device.log
+            crash.log
+            runner.log
       - name: Failed device tests as annotations
         if: failure()
-        run: node tools/report-test-failures.mjs $(find app/build/outputs/androidTest-results -name "*.xml" -exec dirname {} \; | sort -u)
+        run: |
+          node tools/report-test-failures.mjs $(find app/build/outputs/androidTest-results -name "*.xml" -exec dirname {} \; | sort -u)
+          grep -E "FAILED|What went wrong|Exception|Caused by|INSTRUMENTATION|Process crashed" device.log 2>/dev/null | head -15 | sed 's/^/::error title=device.log::/' || true
+          grep -E "Exception|Caused by|at me\.sriharan" crash.log runner.log 2>/dev/null | head -15 | sed 's/^/::error title=crash::/' || true
       - if: failure()
         run: cat _kino/theatre/wrangler.log || true
 

@@ -58,8 +58,15 @@ class ScreenDeviceTest {
     @After
     fun close() {
         runBlocking { guest?.close() }
-        val controller = ViewModelProvider(compose.activity)[ScreenController::class.java]
+        val controller = controller()
         compose.runOnUiThread { controller.leaveNow() }
+    }
+
+    /** The app's ScreenController (the lobby made it), looked up on the main thread. */
+    private fun controller(): ScreenController {
+        var c: ScreenController? = null
+        compose.runOnUiThread { c = ViewModelProvider(compose.activity)[ScreenController::class.java] }
+        return c!!
     }
 
     /** The other viewer's player: nothing loaded (it only follows the theatre's messages). */
@@ -82,7 +89,7 @@ class ScreenDeviceTest {
         val api = TheatreApi(url!!.toHttpUrl())
         val entry = TheatreEntry("ci", "CI theatre", url)
         compose.waitForIdle() // the lobby is composed, so its ScreenController exists
-        val controller = ViewModelProvider(compose.activity)[ScreenController::class.java]
+        val controller = controller()
 
         // The app creates a hidden screen, as Create a screen does.
         runBlocking {
