@@ -149,8 +149,13 @@ class ScreenConnection(http: OkHttpClient? = null) {
 
     private fun finish(info: ConnectionClosed) {
         open.set(false)
-        ended.complete(Unit)
-        if (closedRaised.compareAndSet(false, true)) onClosed?.invoke(info)
+        // onClosed first, then [ended]: close() waits on [ended], so when it returns the close has been reported
+        // (completing first let close() return while OkHttp's thread was still about to call onClosed).
+        try {
+            if (closedRaised.compareAndSet(false, true)) onClosed?.invoke(info)
+        } finally {
+            ended.complete(Unit)
+        }
     }
 
     /** Test hook: drops the connection the way a network failure would (no close handshake). */
