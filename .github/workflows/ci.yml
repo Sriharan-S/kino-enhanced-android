@@ -100,6 +100,9 @@ jobs:
         with:
           name: device-reports
           path: app/build/reports/androidTests
+      - name: Failed device tests as annotations
+        if: failure()
+        run: node tools/report-test-failures.mjs $(find app/build/outputs/androidTest-results -name "*.xml" -exec dirname {} \; | sort -u)
       - if: failure()
         run: cat _kino/theatre/wrangler.log || true
 

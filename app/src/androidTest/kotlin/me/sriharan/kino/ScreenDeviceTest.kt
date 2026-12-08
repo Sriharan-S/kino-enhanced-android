@@ -5,6 +5,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -79,6 +81,7 @@ class ScreenDeviceTest {
         val app = compose.activity.application as KinoApplication
         val api = TheatreApi(url!!.toHttpUrl())
         val entry = TheatreEntry("ci", "CI theatre", url)
+        compose.waitForIdle() // the lobby is composed, so its ScreenController exists
         val controller = ViewModelProvider(compose.activity)[ScreenController::class.java]
 
         // The app creates a hidden screen, as Create a screen does.
@@ -107,7 +110,8 @@ class ScreenDeviceTest {
 
         // Add a link… from the Playlist tab: with nothing playing it plays at once, for both.
         compose.onNodeWithText("Playlist", substring = true).performClick()
-        compose.onNodeWithText("Add a link…").performClick()
+        // The empty video and the Playlist tab both offer it; either opens the same dialog.
+        compose.onAllNodesWithText("Add a link…").onFirst().performClick()
         compose.onNode(hasSetTextAction()).performTextInput("http://10.0.2.2:8787/clip.mp4")
         compose.onNodeWithText("Add").performClick()
         waitForText("clip.mp4")
