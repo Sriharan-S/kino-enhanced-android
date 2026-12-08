@@ -3,6 +3,13 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## Unreleased
+
+- **Taps and keys:** tap the video to play or pause for everyone (with permission), double-tap for fullscreen; in
+  fullscreen a tap first brings the controls back. With a keyboard, Kino's shortcuts work as on Windows and the web:
+  Space or K, ←/→ 5 s, J/L 10 s, ↑/↓ volume, M mute, F fullscreen, Esc, N/P next and previous, Home restart (alone
+  too, except N and P). Quick seeks add up.
+
 ## 0.2.0 — 2026-12-08
 
 Add a link, folders and your own copies, watching alone with resume positions, diagnostics and About. Tested in CI (unit
