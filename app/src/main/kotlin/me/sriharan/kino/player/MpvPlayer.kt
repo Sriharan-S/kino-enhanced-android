@@ -1,5 +1,6 @@
 package me.sriharan.kino.player
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.view.Surface
@@ -7,8 +8,14 @@ import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import me.sriharan.kino.R
 import me.sriharan.kino.core.Diag
+import me.sriharan.kino.core.media.MediaTrack
+import me.sriharan.kino.core.media.SubtitleStyle
+import me.sriharan.kino.core.media.ViewMath
+import me.sriharan.kino.core.media.ViewSettings
 import me.sriharan.kino.core.sync.Playback
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
@@ -42,9 +49,27 @@ class MpvPlayer(context: Context) : Playback {
     /** Counts files loaded (mpv's FILE_LOADED), so a waiting load can tell it finished. */
     val loadsFlow: StateFlow<Int> = _loads.asStateFlow()
 
+    private val _tracks = MutableStateFlow<List<MediaTrack>>(emptyList())
+
+    /** The loaded file's audio, video and subtitle tracks, refreshed whenever libmpv's track list changes. */
+    val tracksFlow: StateFlow<List<MediaTrack>> = _tracks.asStateFlow()
+
     private var loggedSpeed = 1.0
 
+    /** The last picture settings and the video area's size, so a resize or a new picture applies them again. */
+    @Volatile private var view = ViewSettings()
+    @Volatile private var areaWidth = 0
+    @Volatile private var areaHeight = 0
+
     init {
+        // libass needs a font file of its own on Android (there is no fontconfig): mpv looks for "subfont.ttf" in its
+        // config folder, as mpv-android ships it. A system font if one is readable, else Kino's own Lexend.
+        val configDir = File(context.applicationContext.filesDir, "mpv")
+        runCatching { ensureSubtitleFont(context.applicationContext, configDir) }
+            .onFailure { Diag.add("player", "no subtitle font: ${it.javaClass.simpleName}") }
+        mpv.setOptionString("config", "yes")
+        mpv.setOptionString("config-dir", configDir.path)
+        mpv.setOptionString("sub-fonts-dir", configDir.path)
         // Options before init. Android draws through a Surface (gpu, OpenGL ES) and decodes with MediaCodec where it
         // can, falling back to software (C-15.1).
         mpv.setOptionString("vo", "gpu")
@@ -72,11 +97,18 @@ class MpvPlayer(context: Context) : Playback {
         mpv.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         mpv.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         mpv.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        mpv.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
+        mpv.observeProperty("video-params/aspect", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         mpv.addObserver(object : MPVLib.EventObserver {
+            override fun eventProperty(property: String) {
+                if (property == "track-list") _tracks.value = readTracks()
+            }
+
             override fun eventProperty(property: String, value: Double) {
                 when (property) {
                     "time-pos" -> _position.value = value
                     "duration" -> _duration.value = value.takeIf { it > 0 && it.isFinite() }
+                    "video-params/aspect" -> applyView(view) // fit width / height depend on the picture's shape
                 }
             }
 
@@ -111,7 +143,12 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setPropertyString("vo", "gpu")
     }
 
-    fun surfaceSize(width: Int, height: Int) = mpv.setPropertyString("android-surface-size", "${width}x$height")
+    fun surfaceSize(width: Int, height: Int) {
+        mpv.setPropertyString("android-surface-size", "${width}x$height")
+        areaWidth = width
+        areaHeight = height
+        applyView(view) // the video area changed shape (rotation, fullscreen)
+    }
 
     fun detachSurface() {
         mpv.setPropertyString("vo", "null")
@@ -171,13 +208,123 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setPropertyDouble("speed", speed)
     }
 
+    /** libmpv's volume in percent (0–200; above 100 only after the viewer accepted the boost). */
     fun setVolume(percent: Double) = mpv.setPropertyDouble("volume", percent)
 
-    /** Muted while another app has the audio (a call, a voice note); playback carries on, in sync. */
-    fun setFocusMuted(muted: Boolean) = mpv.setPropertyBoolean("mute", muted)
+    private var userMuted = false
+    private var focusMuted = false
+
+    /** The viewer's own mute (Picture and sound). */
+    fun setMuted(muted: Boolean) {
+        userMuted = muted
+        mpv.setPropertyBoolean("mute", userMuted || focusMuted)
+    }
+
+    /** Muted while another app has the audio (a call, a voice note); playback carries on, in sync. Regaining the
+     *  audio doesn't undo the viewer's own mute. */
+    fun setFocusMuted(muted: Boolean) {
+        focusMuted = muted
+        mpv.setPropertyBoolean("mute", userMuted || focusMuted)
+    }
+
+    // ---- Picture (local only, wiki Reference-Subtitles-View-and-Storage §2.3) ---------------------
+
+    /** Zoom, pan, aspect and fit, for the video area's current size; applied again when it or the picture changes. */
+    fun applyView(v: ViewSettings) {
+        val c = v.clamped()
+        view = c
+        val w = areaWidth.toDouble()
+        val h = areaHeight.toDouble()
+        val areaAspect = if (w > 0 && h > 0) w / h else 16.0 / 9
+        val pictureAspect = ViewMath.aspectOf(c.aspect) ?: videoAspect ?: (16.0 / 9)
+        val (panX, panY) = ViewMath.mpvPan(c, pictureAspect, if (w > 0) w else 1600.0, if (h > 0) h else 900.0)
+        val (keep, panscan) = ViewMath.fitProperties(c.fit, pictureAspect, areaAspect)
+        mpv.setPropertyString("video-zoom", ViewMath.num(ViewMath.mpvZoom(c.zoom)))
+        mpv.setPropertyString("video-pan-x", ViewMath.num(panX))
+        mpv.setPropertyString("video-pan-y", ViewMath.num(panY))
+        mpv.setPropertyString("video-aspect-override", ViewMath.mpvAspect(c.aspect))
+        mpv.setPropertyString("keepaspect", if (keep) "yes" else "no")
+        mpv.setPropertyString("panscan", ViewMath.num(panscan))
+    }
+
+    /** The picture's display aspect ratio, once a video is loaded. */
+    val videoAspect: Double?
+        get() = runCatching { mpv.getPropertyDouble("video-params/aspect") }.getOrNull()?.takeIf { it > 0 && it.isFinite() }
+
+    // ---- Tracks and chapters --------------------------------------------------------------------
+
+    /** The loaded file's tracks of one type ("audio", "video", "sub"). */
+    fun tracks(type: String): List<MediaTrack> = _tracks.value.filter { it.type == type }
+
+    private fun readTracks(): List<MediaTrack> {
+        val count = runCatching { mpv.getPropertyInt("track-list/count") }.getOrNull() ?: return emptyList()
+        return (0 until count).mapNotNull { i ->
+            fun str(name: String) = runCatching { mpv.getPropertyString("track-list/$i/$name") }.getOrNull()
+            val type = str("type") ?: return@mapNotNull null
+            val id = str("id")?.toIntOrNull() ?: return@mapNotNull null
+            val label = MediaTrack.label(id, str("title"), str("lang"), str("codec"), str("demux-channel-count")?.toIntOrNull())
+            MediaTrack(id, type, label, str("selected") == "yes", str("external") == "yes")
+        }
+    }
+
+    /** The loaded file's chapters (start in seconds, title if any), in order; empty when it has none. */
+    fun chapters(): List<Pair<Double, String?>> {
+        val count = runCatching { mpv.getPropertyInt("chapter-list/count") }.getOrNull() ?: return emptyList()
+        return (0 until count).mapNotNull { i ->
+            val t = runCatching { mpv.getPropertyDouble("chapter-list/$i/time") }.getOrNull()?.takeIf { it.isFinite() }
+                ?: return@mapNotNull null
+            t to runCatching { mpv.getPropertyString("chapter-list/$i/title") }.getOrNull()
+        }
+    }
+
+    fun selectAudio(id: Int) = mpv.setPropertyString("aid", id.toString())
+
+    // ---- Subtitles (wiki Reference-Subtitles-View-and-Storage §1) --------------------------------
+
+    /**
+     * Shows a subtitle file. A file already added to this load is selected again rather than added twice (Windows adds
+     * a duplicate track each time, §11 #15). The file's extension tells libmpv its format.
+     */
+    fun showSubtitleFile(path: String) {
+        val added = runCatching {
+            val count = mpv.getPropertyInt("track-list/count") ?: 0
+            (0 until count).firstOrNull { i ->
+                mpv.getPropertyString("track-list/$i/type") == "sub" && mpv.getPropertyString("track-list/$i/external-filename") == path
+            }?.let { mpv.getPropertyString("track-list/$it/id") }
+        }.getOrNull()
+        if (added != null) mpv.setPropertyString("sid", added) else mpv.command(arrayOf("sub-add", path, "select"))
+    }
+
+    /** Shows subtitle track [id], or none. */
+    fun selectSubtitle(id: Int?) = mpv.setPropertyString("sid", id?.toString() ?: "no")
+
+    /** Local look and timing (§1.5, §1.6). */
+    fun applySubtitleStyle(style: SubtitleStyle, offsetMs: Double) {
+        for ((name, value) in style.mpvProperties(offsetMs)) mpv.setPropertyString(name, value)
+    }
 
     fun destroy() {
         runCatching { mpv.destroy() }
+    }
+
+    private companion object {
+        /**
+         * Copies a font to [dir]/subfont.ttf once: a system font if one is readable, else Kino's Lexend. A res/font
+         * file is kept as it is in the APK, so it opens as a raw resource (hence the ResourceType suppression).
+         */
+        @SuppressLint("ResourceType")
+        fun ensureSubtitleFont(context: Context, dir: File) {
+            val font = File(dir, "subfont.ttf")
+            if (font.length() > 0) return
+            dir.mkdirs()
+            val system = listOf("/system/fonts/Roboto-Regular.ttf", "/system/fonts/NotoSans-Regular.ttf", "/system/fonts/DroidSans.ttf")
+                .map(::File).firstOrNull { it.canRead() && it.length() > 0 }
+            val tmp = File(dir, "subfont.ttf.tmp")
+            (system?.inputStream() ?: context.resources.openRawResource(R.font.lexend)).use { input ->
+                tmp.outputStream().use { input.copyTo(it) }
+            }
+            if (!tmp.renameTo(font)) tmp.delete()
+        }
     }
 
     private fun fmt(v: Double?, digits: Int) = if (v == null) "–" else String.format(Locale.ROOT, "%.${digits}f", v)

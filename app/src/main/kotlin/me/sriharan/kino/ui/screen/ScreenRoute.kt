@@ -84,6 +84,11 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val paused by controller.player.pausedFlow.collectAsStateWithLifecycle()
     val error by controller.player.errorFlow.collectAsStateWithLifecycle()
     val notice by controller.notice.collectAsStateWithLifecycle()
+    val media by controller.media.ui.collectAsStateWithLifecycle()
+    // Any file: subtitle files rarely have a MIME type the picker knows; the extension is checked after (§1.2).
+    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) controller.media.loadSubtitle(uri)
+    }
 
     var pickingFor by remember { mutableStateOf<Item?>(null) }
     val openFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -180,7 +185,9 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         fullscreen = fullscreen,
         isPrivate = screen?.isPrivate == true,
         chatUi = chatUi.copy(is24Hour = DateFormat.is24HourFormat(context)),
+        media = media.copy(isHost = self?.isHost == true, drift = status.drift, rate = status.rate),
     )
+    val m = controller.media
     ScreenUi(
         state,
         ScreenActions(
@@ -199,6 +206,23 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             },
             invite = { inviting = true },
             chat = chatModel.actions,
+            media = MediaActions(
+                chooseSubtitle = m::chooseSubtitle,
+                loadSubtitleFile = { pickSubtitle.launch(arrayOf("*/*")) },
+                setShareSubs = m::setShare,
+                unshareSubtitle = m::unshare,
+                setSubOffset = m::setSubtitleOffset,
+                setSubStyle = m::setSubtitleStyle,
+                selectAudio = m::selectAudio,
+                setView = m::setView,
+                setPerFile = m::rememberForFile,
+                resetView = m::resetView,
+                setSyncOffset = m::setSyncOffset,
+                setShowSyncDetails = m::setShowSyncDetails,
+                setVolume = m::setVolume,
+                toggleMute = m::toggleMute,
+                answerBoost = m::answerBoost,
+            ),
         ),
         video = { VideoSurface(controller.player, Modifier) },
     )

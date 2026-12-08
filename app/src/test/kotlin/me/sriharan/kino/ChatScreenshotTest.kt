@@ -176,6 +176,8 @@ class ChatScreenshotTest {
 
     // ---- Behaviour ------------------------------------------------------------------------------
 
+    /** Tall enough that both messages stay on screen under the controls and the reaction bar. */
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
     @Test fun longPressOpensTheMuteAndHideMenu() {
         val set = mutableListOf<Pair<String, String?>>()
         setScreen(chat(ChatUiState(quiet = mapOf("v1" to ChatRules.MUTE))), tab = 2, actions = actions(ChatActions(setQuiet = { id, q -> set += id to q })))

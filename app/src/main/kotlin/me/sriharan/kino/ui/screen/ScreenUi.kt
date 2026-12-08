@@ -103,6 +103,8 @@ data class ScreenUiState(
     val isPrivate: Boolean = false,
     /** Chat beyond the messages: permissions, quiet people, unread, pop-ups, reactions, the GIF picker. */
     val chatUi: ChatUiState = ChatUiState(),
+    /** Subtitles, audio track, picture and sound, and the sync details (MediaUi.kt). */
+    val media: MediaUiState = MediaUiState(),
 )
 
 class ScreenActions(
@@ -118,6 +120,7 @@ class ScreenActions(
     val toggleFullscreen: () -> Unit = {},
     val invite: () -> Unit = {},
     val chat: ChatActions = ChatActions(),
+    val media: MediaActions = MediaActions(),
 )
 
 /** hh:mm:ss, as every Kino client shows times (C-12.12). */
@@ -129,7 +132,15 @@ fun clock(seconds: Double?): String {
 
 /** The screen in portrait: video on top, its controls, then the Viewers, Playlist and Chat tabs (C-23.6.3). */
 @Composable
-fun ScreenUi(state: ScreenUiState, actions: ScreenActions, initialTab: Int = 1, video: @Composable () -> Unit) {
+fun ScreenUi(
+    state: ScreenUiState,
+    actions: ScreenActions,
+    initialTab: Int = 1,
+    initialSheet: MediaSheet? = null,
+    video: @Composable () -> Unit,
+) {
+    var sheet by rememberSaveable { mutableStateOf(initialSheet) }
+    MediaSheetHost(sheet, { sheet = null }, state.media, actions.media)
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     // The chat is in view only on its tab outside fullscreen: otherwise messages pop up and count as unread (§4, §7.1).
     val chatInView = tab == 2 && !state.fullscreen
@@ -139,16 +150,17 @@ fun ScreenUi(state: ScreenUiState, actions: ScreenActions, initialTab: Int = 1, 
         actions.chat.openChat()
         if (state.fullscreen) actions.toggleFullscreen()
     }
-    if (state.fullscreen) return FullscreenUi(state, actions, video, openChat)
+    if (state.fullscreen) return FullscreenUi(state, actions, sheet != null, { sheet = it }, video, openChat)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding().imePadding()) {
             TopLine(state, actions)
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 video()
+                SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(8.dp))
                 VideoMessage(state, actions)
                 ChatOverlay(state.chatUi, actions.chat, openChat)
             }
-            Controls(state, actions)
+            Controls(state, actions) { sheet = it }
             state.notice?.let { Notice(it, actions.dismissNotice) }
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
@@ -175,11 +187,18 @@ const val HIDE_CONTROLS_MS = 3000L
  * screen pausing brings them back and keeps them (wiki Reference-Player-Layout §11).
  */
 @Composable
-private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @Composable () -> Unit, openChat: () -> Unit = {}) {
+private fun FullscreenUi(
+    state: ScreenUiState,
+    actions: ScreenActions,
+    sheetOpen: Boolean,
+    openSheet: (MediaSheet) -> Unit,
+    video: @Composable () -> Unit,
+    openChat: () -> Unit = {},
+) {
     var shown by remember { mutableStateOf(true) }
     var lastInput by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(state.playing, lastInput, shown) {
-        if (!state.playing) {
+    LaunchedEffect(state.playing, lastInput, shown, sheetOpen) {
+        if (!state.playing || sheetOpen) { // the bars don't fade while a sheet is open (as the web's pop-ups)
             shown = true
         } else if (shown) {
             delay(HIDE_CONTROLS_MS)
@@ -197,6 +216,8 @@ private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @C
         },
     ) {
         video()
+        // Under the top bar while it shows (Windows: y 16 + the bar's height).
+        SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(start = 16.dp, top = if (shown) 72.dp else 16.dp))
         VideoMessage(state, actions)
         ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset)
         if (alpha > 0f) {
@@ -204,7 +225,7 @@ private fun FullscreenUi(state: ScreenUiState, actions: ScreenActions, video: @C
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 8.dp).onSizeChanged { barHeight = it.height }) {
-                CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true) }
+                CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true, openSheet = openSheet) }
             }
         }
     }
@@ -286,7 +307,7 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
 }
 
 @Composable
-private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean = false) {
+private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean = false, openSheet: (MediaSheet) -> Unit) {
     val duration = state.duration ?: state.item?.duration
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
@@ -305,8 +326,14 @@ private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Bool
             ),
             modifier = Modifier.semantics { contentDescription = "Position" },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 4.dp)) {
             Text(clock(if (dragging) dragValue.toDouble() else state.position), style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.weight(1f))
+            Text(clock(duration), style = MaterialTheme.typography.labelMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SubtitlesButton(state.media, openSheet)
+            AudioTrackButton(state.media, openSheet)
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { actions.seekBy(-10.0) }, enabled = state.canSeek) { Icon(KinoIcons.back10, "Back 10 seconds") }
             FilledIconButton(
@@ -318,7 +345,7 @@ private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Bool
             ) { Icon(if (state.playing) KinoIcons.pause else KinoIcons.play, if (state.playing) "Pause" else "Play", Modifier.size(28.dp)) }
             IconButton(onClick = { actions.seekBy(10.0) }, enabled = state.canSeek) { Icon(KinoIcons.forward10, "Forward 10 seconds") }
             Spacer(Modifier.weight(1f))
-            Text(clock(duration), style = MaterialTheme.typography.labelMedium)
+            PictureSoundButton(state.media, openSheet)
             IconButton(onClick = actions.toggleFullscreen) {
                 Icon(
                     if (state.fullscreen) KinoIcons.exitFullScreen else KinoIcons.fullScreen,
