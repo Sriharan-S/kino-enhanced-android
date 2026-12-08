@@ -151,4 +151,63 @@ class ScreenDeviceTest {
         step("press Play") { compose.onNode(hasContentDescription("Play")).performSemanticsAction(SemanticsActions.OnClick) }
         runBlocking { withTimeout(15_000) { while (other.engine.anchor?.isPlaying != true) kotlinx.coroutines.delay(100) } }
     }
+
+    /** Waits up to [ms] for [done]; on a timeout the failure carries [why] and the log the app's Diag lines. */
+    private fun waitFor(what: String, ms: Long, why: () -> String?, done: () -> Boolean) {
+        val until = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < until) {
+            if (done()) return
+            why()?.let { fail(what, it) }
+            Thread.sleep(200)
+        }
+        fail(what, "timed out after $ms ms")
+    }
+
+    private fun fail(what: String, reason: String): Nothing {
+        val diag = me.sriharan.kino.core.Diag.text(listOf("device test: $what"))
+        android.util.Log.e("KinoDeviceTest", "$what: $reason\n$diag")
+        throw AssertionError("$what: $reason")
+    }
+
+    /**
+     * Online links play (owner report, 2026-12-08: links didn't play on a phone): a direct https MP4 through libmpv (it
+     * needs the CA bundle), then a YouTube item through the WebView player page. Each must load and play within 30 s.
+     */
+    @Test
+    fun online_links_play() {
+        val api = TheatreApi(url!!.toHttpUrl())
+        val entry = TheatreEntry("ci", "CI theatre", url)
+        compose.waitForIdle()
+        val controller = controller()
+        runBlocking {
+            withContext(Dispatchers.Main) {
+                controller.create(api, entry, CreateScreenRequest("Links test", "public", null, hidden = true), "Phone")
+            }
+        }
+        waitForText("Links test")
+        val s = controller.session.value!!
+
+        // A direct https link (libmpv).
+        runBlocking { s.loadUrl(MP4, "Big_Buck_Bunny_360_10s_1MB.mp4", null) }
+        waitFor("the https link loads", 30_000, { controller.player.errorFlow.value }) {
+            val item = s.currentItem.value
+            item?.kind == "url" && s.engine.loadedItemId == item.id
+        }
+        runBlocking { s.play() }
+        waitFor("the https link plays", 30_000, { controller.player.errorFlow.value }) { (controller.player.positionFlow.value ?: 0.0) > 1.0 }
+
+        // A YouTube item (the WebView on kino.sriharan.me/yt).
+        runBlocking { s.loadYouTube(me.sriharan.kino.core.media.YouTube.watchUrl(YT_ID), "Big Buck Bunny") }
+        waitFor("the YouTube item gets ready", 30_000, { controller.youtube.errorFlow.value }) { controller.youtube.readyFlow.value == YT_ID }
+        runBlocking { s.play() }
+        waitFor("the YouTube item plays", 30_000, { controller.youtube.errorFlow.value }) { (controller.youtube.positionFlow.value ?: 0.0) > 1.0 }
+    }
+
+    private companion object {
+        /** A small, long-lived public test file over https. */
+        const val MP4 = "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4"
+
+        /** Big Buck Bunny on the Blender channel (embeddable; the web's browser test uses it too). */
+        const val YT_ID = "aqz-KE-bpKQ"
+    }
 }

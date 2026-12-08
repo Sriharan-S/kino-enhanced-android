@@ -57,6 +57,9 @@ class MpvPlayer(context: Context) : Playback {
     private var loggedSpeed = 1.0
 
     /** The last picture settings and the video area's size, so a resize or a new picture applies them again. */
+    /** The source loaded last is a link (http/https), for the right error text. */
+    @Volatile private var isLink = false
+
     @Volatile private var view = ViewSettings()
     @Volatile private var areaWidth = 0
     @Volatile private var areaHeight = 0
@@ -67,6 +70,14 @@ class MpvPlayer(context: Context) : Playback {
         val configDir = File(context.applicationContext.filesDir, "mpv")
         runCatching { ensureSubtitleFont(context.applicationContext, configDir) }
             .onFailure { Diag.add("player", "no subtitle font: ${it.javaClass.simpleName}") }
+        // https links: FFmpeg's TLS has no system store on Android, so mpv gets Mozilla's CA bundle (curl's cacert.pem,
+        // an asset) and verifies servers, as mpv-android does. Without the file, links still open, unverified.
+        val caFile = runCatching { ensureCaBundle(context.applicationContext, configDir) }
+            .onFailure { Diag.add("player", "no CA bundle: ${it.javaClass.simpleName}") }.getOrNull()
+        if (caFile != null) {
+            mpv.setOptionString("tls-ca-file", caFile.path)
+            mpv.setOptionString("tls-verify", "yes")
+        }
         mpv.setOptionString("config", "yes")
         mpv.setOptionString("config-dir", configDir.path)
         mpv.setOptionString("sub-fonts-dir", configDir.path)
@@ -122,8 +133,8 @@ class MpvPlayer(context: Context) : Playback {
 
             override fun eventEndFile(reason: Int, error: Int) {
                 if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) {
-                    _error.value = "This file couldn't be played. Try another copy of it."
-                    Diag.add("player", "end file: error $error")
+                    _error.value = if (isLink) LINK_FAILED else "This file couldn't be played. Try another copy of it."
+                    Diag.add("player", "end file: error $error (${if (isLink) "link" else "file"})")
                 }
             }
 
@@ -160,6 +171,7 @@ class MpvPlayer(context: Context) : Playback {
     /** Loads a picked file (content:// or file://) or a link. */
     fun load(uri: Uri) {
         _error.value = null
+        isLink = uri.scheme == "http" || uri.scheme == "https"
         _duration.value = null
         _position.value = null
         val target = when (uri.scheme) {
@@ -319,6 +331,28 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     private companion object {
+        /** Copies the CA bundle asset to [dir] when it is missing or differs (an app update brings a newer one). */
+        fun ensureCaBundle(context: Context, dir: File): File {
+            val bytes = context.assets.open(CA_ASSET).use { it.readBytes() }
+            val file = File(dir, CA_ASSET)
+            if (file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)) return file
+            dir.mkdirs()
+            val tmp = File(dir, "$CA_ASSET.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+            return file
+        }
+
+        /** Mozilla's CA certificates as curl publishes them (https://curl.se/ca/cacert.pem, data as of 2026-12-03). */
+        const val CA_ASSET = "cacert.pem"
+
+        /** The web's text for a link that won't play (its linkProblem). */
+        const val LINK_FAILED = "This link didn't play here. The server may refuse it (private, expired, or blocked on your network), " +
+            "or it may be a web page rather than a video file."
+
         /**
          * Copies a font to [dir]/subfont.ttf once: a system font if one is readable, else Kino's Lexend. A res/font
          * file is kept as it is in the APK, so it opens as a raw resource (hence the ResourceType suppression).
