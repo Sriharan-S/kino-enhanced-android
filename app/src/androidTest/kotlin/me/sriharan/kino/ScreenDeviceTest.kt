@@ -2,11 +2,11 @@ package me.sriharan.kino
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -81,6 +81,17 @@ class ScreenDeviceTest {
         override fun setSpeed(speed: Double) = Unit
     }
 
+    /** Runs one UI step; if it fails, the failure and the log say what the app showed. */
+    private fun step(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            val tree = runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(maxDepth = 40) }.getOrDefault("?")
+            android.util.Log.e("KinoDeviceTest", "Step \"$name\" failed: $e\n$tree")
+            throw AssertionError("Step \"$name\" failed: ${e.message}", e)
+        }
+    }
+
     /** Waits for [text]; on a timeout the failure says what the app showed instead (and logs it as KinoDeviceTest). */
     private fun waitForText(text: String, ms: Long = 15_000) {
         try {
@@ -122,21 +133,21 @@ class ScreenDeviceTest {
 
         // Their chat reaches the app's Chat tab.
         runBlocking { other.sendChat("Hello from the guest") }
-        compose.onNodeWithText("Chat").performClick()
+        step("open the Chat tab") { compose.onNodeWithText("Chat").performClick() }
         waitForText("Hello from the guest")
 
         // Add a link… from the Playlist tab: with nothing playing it plays at once, for both.
-        compose.onNodeWithText("Playlist", substring = true).performClick()
+        step("open the Playlist tab") { compose.onNodeWithText("Playlist", substring = true).performClick() }
         // The empty video and the Playlist tab both offer it; either opens the same dialog.
-        compose.onAllNodesWithText("Add a link…").onFirst().performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("http://10.0.2.2:8787/clip.mp4")
-        compose.onNodeWithText("Add").performClick()
+        step("open Add a link") { compose.onAllNodesWithText("Add a link…").onFirst().performClick() }
+        step("type the link") { compose.onNodeWithTag("addLinkText").performTextInput("http://10.0.2.2:8787/clip.mp4") }
+        step("press Add") { compose.onNodeWithTag("addLinkAdd").performClick() }
         waitForText("clip.mp4")
         runBlocking { withTimeout(15_000) { while (other.currentItem.value?.name != "clip.mp4") kotlinx.coroutines.delay(100) } }
         assertEquals("url", other.currentItem.value?.kind)
 
         // Play on the phone: the theatre's anchor reaches the other viewer as playing.
-        compose.onNode(hasContentDescription("Play")).performClick()
+        step("press Play") { compose.onNode(hasContentDescription("Play")).performClick() }
         runBlocking { withTimeout(15_000) { while (other.engine.anchor?.isPlaying != true) kotlinx.coroutines.delay(100) } }
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -62,7 +63,7 @@ fun AddLinkCard(text: String, onText: (String) -> Unit, canAdd: Boolean, onAdd: 
                 enabled = canAdd,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid) onAdd(text, false) }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("addLinkText"),
             )
             if (!canAdd) {
                 Text("You don't have permission to add links in this screen.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -73,7 +74,7 @@ fun AddLinkCard(text: String, onText: (String) -> Unit, canAdd: Boolean, onAdd: 
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 TextButton(onClick = { onAdd(text, true) }, enabled = valid) { Text("Open now") }
-                Button(onClick = { onAdd(text, false) }, enabled = valid) { Text("Add") }
+                Button(onClick = { onAdd(text, false) }, enabled = valid, modifier = Modifier.testTag("addLinkAdd")) { Text("Add") }
             }
         }
     }
