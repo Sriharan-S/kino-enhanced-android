@@ -3,7 +3,10 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.2.0 — 2026-12-08
+
+Add a link, folders and your own copies, watching alone with resume positions, diagnostics and About. Tested in CI (unit
+and screenshot tests, an emulator, a live theatre), not yet on a phone by hand.
 
 - **Diagnostics:** Screen settings has **Save diagnostics…**: a text log of what this phone received, sent and did in the
   screen (no chat, no file names), with the version, device and clock in its first lines, for reporting a sync problem.
