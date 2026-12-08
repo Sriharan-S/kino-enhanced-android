@@ -20,6 +20,7 @@ import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
+import me.sriharan.kino.core.media.LinkItems
 import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
@@ -354,6 +355,35 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     fresh.isEmpty() -> "Already on the playlist."
                     skipped > 0 -> "Added ${fresh.size}; $skipped already on the playlist."
                     else -> null
+                }
+            } catch (e: Exception) {
+                _notice.value = friendlyError(e)
+            }
+        }
+    }
+
+    /**
+     * Add a link (wiki Reference-Playlist-and-Media §4.4, as the web): a YouTube video (with its title, §14.2) or a
+     * direct link (named after its last path segment; the host's player fills in its length, §13). **Open now**, or
+     * nothing playing yet, plays it after the current item; otherwise it goes at the end.
+     */
+    fun addLink(text: String, openNow: Boolean) {
+        val s = _session.value ?: return
+        val t = text.trim()
+        if (!LinkItems.isAddable(t)) return
+        viewModelScope.launch {
+            try {
+                val id = YouTube.videoId(t)
+                val playNow = openNow || s.currentItem.value == null
+                if (id != null) {
+                    _notice.value = "Looking up the YouTube video…"
+                    val name = YouTube.title(app.http, id)
+                    _notice.value = null
+                    if (playNow) s.loadYouTube(YouTube.watchUrl(id), name)
+                    else s.addToPlaylist(listOf(ScreenSession.NewItem.youTube(id, name)))
+                } else {
+                    val name = LinkItems.name(t)
+                    if (playNow) s.loadUrl(t, name, null) else s.addToPlaylist(listOf(ScreenSession.NewItem.link(t, name)))
                 }
             } catch (e: Exception) {
                 _notice.value = friendlyError(e)

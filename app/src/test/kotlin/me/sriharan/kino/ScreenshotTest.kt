@@ -2,6 +2,9 @@ package me.sriharan.kino
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import me.sriharan.kino.core.net.TheatreEntry
 import me.sriharan.kino.core.net.TheatreLobby
@@ -127,6 +130,36 @@ class ScreenshotTest {
     /** Fullscreen (landscape): the bars over the video on the flat scrim. */
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun screenFullscreen() = screenShot("screen-fullscreen-dark", screenSample.copy(fullscreen = true, playing = false))
+
+    /** Nothing playing, with both add permissions: Open files… and Add a link… (§9.2, as the web). */
+    @Test fun screenEmptyWithLinks() = screenShot(
+        "screen-empty-links-dark",
+        screenSample.copy(item = null, playlist = emptyList(), playing = false, position = null, duration = null, canAddLink = true),
+    )
+
+    /** The Playlist tab's Open files… and Add a link… (§4.4). */
+    @Test fun screenPlaylistWithLinks() = screenShot("screen-playlist-links-dark", screenSample.copy(canAddLink = true))
+
+    /** The Add a link card (the dialog's body; a text field in a dialog window never lets Robolectric idle). */
+    private fun linkDialog(name: String, text: String?, canAdd: Boolean = true) {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF0B0A0E)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        me.sriharan.kino.ui.screen.AddLinkCard(text ?: "", {}, canAdd, { _, _ -> }, {})
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test fun addLinkDialog() = linkDialog("add-link-dialog-dark", null)
+
+    /** A YouTube link is recognised: the note about YouTube's rules, and Add and Open now enabled. */
+    @Test fun addLinkDialogYouTube() = linkDialog("add-link-dialog-youtube-dark", "https://youtu.be/aqz-KE-bpKQ")
+
+    @Test fun addLinkDialogNoPermission() = linkDialog("add-link-dialog-no-permission-dark", null, canAdd = false)
 
     @Test fun inviteDialog() {
         compose.setContent {

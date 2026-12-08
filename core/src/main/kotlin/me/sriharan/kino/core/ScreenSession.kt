@@ -427,6 +427,10 @@ class ScreenSession(
     suspend fun loadUrl(url: String, name: String, duration: Double?) =
         send("load", obj("kind" to "url", "name" to name, "duration" to duration, "url" to url))
 
+    /** Open now for a YouTube video: [url] is its watch page ([me.sriharan.kino.core.media.YouTube.watchUrl]). */
+    suspend fun loadYouTube(url: String, name: String) =
+        send("load", obj("kind" to "youtube", "name" to name, "duration" to null, "url" to url))
+
     // ---- Playlist (§13) ----------------------------------------------------------------------
 
     /** A playlist entry to add. Local files share only their name and duration, never the path. */

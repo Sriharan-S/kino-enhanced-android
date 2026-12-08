@@ -104,6 +104,8 @@ data class ScreenUiState(
     val notice: String?,
     /** Landscape, or the fullscreen button: the video fills the display and the controls fade (§11). */
     val fullscreen: Boolean = false,
+    /** `playlist.add_external`: Add a link… (§4.4). */
+    val canAddLink: Boolean = false,
     val isPrivate: Boolean = false,
     /** Chat beyond the messages: permissions, quiet people, unread, pop-ups, reactions, the GIF picker. */
     val chatUi: ChatUiState = ChatUiState(),
@@ -133,6 +135,8 @@ class ScreenActions(
     val sendChat: (String) -> Unit,
     val dismissNotice: () -> Unit,
     val toggleFullscreen: () -> Unit = {},
+    /** Opens the Add a link dialog. */
+    val addLink: () -> Unit = {},
     val invite: () -> Unit = {},
     val chat: ChatActions = ChatActions(),
     val media: MediaActions = MediaActions(),
@@ -315,8 +319,17 @@ private fun bandColour(ms: Double?): Color {
 @Composable
 private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
     val item = state.item
+    var second: Pair<String, () -> Unit>? = null
     val (title, body, button) = when {
-        item == null && state.canAdd -> Triple("Pick something to watch", "Open a video file from this phone. Everyone plays their own copy.", "Open files…" to actions.openFiles)
+        item == null && (state.canAdd || state.canAddLink) -> {
+            // As the web's overlay: Open files… (with playlist.add) and Add a link… (with playlist.add_external).
+            if (state.canAdd && state.canAddLink) second = "Add a link…" to actions.addLink
+            Triple(
+                "Pick something to watch",
+                if (state.canAddLink) "Open a video file from this phone, or add a link. Everyone plays their own copy." else "Open a video file from this phone. Everyone plays their own copy.",
+                if (state.canAdd) "Open files…" to actions.openFiles else "Add a link…" to actions.addLink,
+            )
+        }
         item == null -> Triple("Waiting for the host", "Nothing is playing yet.", null)
         state.error != null -> Triple("Can't play here", state.error, if (item.isLocal) "Choose another copy…" to { actions.pickFor(item) } else null)
         item.isLocal && item.id !in state.mapping ->
@@ -332,7 +345,10 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
     ) {
         title?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center) }
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE6E1E9), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-        button?.let { (label, onClick) -> Button(onClick = onClick, modifier = Modifier.padding(top = 12.dp)) { Text(label) } }
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            button?.let { (label, onClick) -> Button(onClick = onClick) { Text(label) } }
+            second?.let { (label, onClick) -> OutlinedButton(onClick = onClick) { Text(label) } }
+        }
     }
 }
 
@@ -403,11 +419,22 @@ private fun ViewersTab(state: ScreenUiState, actions: ScreenActions) = PeopleLis
 @Composable
 private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.canAdd) item {
-            OutlinedButton(onClick = actions.openFiles) {
-                Icon(KinoIcons.file, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Open files…")
+        if (state.canAdd || state.canAddLink) item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.canAdd) {
+                    OutlinedButton(onClick = actions.openFiles) {
+                        Icon(KinoIcons.file, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open files…")
+                    }
+                }
+                if (state.canAddLink) {
+                    OutlinedButton(onClick = actions.addLink) {
+                        Icon(KinoIcons.link, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add a link…")
+                    }
+                }
             }
         }
         if (state.playlist.isEmpty()) item {

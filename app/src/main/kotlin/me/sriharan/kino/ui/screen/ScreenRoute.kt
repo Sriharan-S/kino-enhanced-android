@@ -185,6 +185,15 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         else controller.leaveNow()
     }
 
+    var addingLink by remember { mutableStateOf(false) }
+    if (addingLink) {
+        AddLinkDialog(
+            canAdd = s.can(Permissions.PLAYLIST_ADD_EXTERNAL),
+            onAdd = { text, openNow -> addingLink = false; controller.addLink(text, openNow) },
+            onDismiss = { addingLink = false },
+        )
+    }
+
     var inviting by remember { mutableStateOf(false) }
     val theatreId = theatre?.id
     if (inviting && theatreId != null) {
@@ -224,6 +233,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         canToggle = s.can(Permissions.PLAYBACK_TOGGLE),
         canSeek = s.can(Permissions.PLAYBACK_SEEK),
         canAdd = s.can(Permissions.PLAYLIST_ADD),
+        canAddLink = s.can(Permissions.PLAYLIST_ADD_EXTERNAL),
         canChat = s.can(Permissions.CHAT_SEND) && self?.muted != true,
         error = error,
         notice = notice,
@@ -257,6 +267,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                     if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             },
             invite = { inviting = true },
+            addLink = { addingLink = true },
             chat = chatModel.actions,
             media = MediaActions(
                 chooseSubtitle = m::chooseSubtitle,
