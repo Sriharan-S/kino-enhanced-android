@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
+import android.text.format.DateFormat
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
@@ -15,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,10 +32,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.launch
+import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.InviteLink
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.protocol.Item
 import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.data.ChatPrefs
 import me.sriharan.kino.player.MpvPlayer
 
 /** The video, drawn by libmpv into a SurfaceView. */
@@ -94,6 +98,10 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     // Landscape is fullscreen; the button locks the orientation it asks for until the screen is left.
     val context = LocalContext.current
     val activity = context as? Activity
+    // Chat beyond the messages (pop-ups, reactions, unread, mute and hide here, GIFs), for as long as this session lasts.
+    val chatModel = remember(s) { ChatModel(s, ChatPrefs(context), (context.applicationContext as KinoApplication).http, scope) }
+    LaunchedEffect(chatModel) { chatModel.run() }
+    val chatUi by chatModel.state.collectAsStateWithLifecycle()
     val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val view = LocalView.current
     DisposableEffect(fullscreen) {
@@ -171,6 +179,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         notice = notice,
         fullscreen = fullscreen,
         isPrivate = screen?.isPrivate == true,
+        chatUi = chatUi.copy(is24Hour = DateFormat.is24HourFormat(context)),
     )
     ScreenUi(
         state,
@@ -182,13 +191,14 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             openFiles = { openFiles.launch(MEDIA_TYPES) },
             pickFor = { target -> pickingFor = target; pickOne.launch(MEDIA_TYPES) },
             playItem = { target -> if (s.can(Permissions.PLAYBACK_SKIP)) scope.launch { runCatching { s.playItem(target.id) } } },
-            sendChat = { text -> scope.launch { runCatching { s.sendChat(text) } } },
+            sendChat = chatModel::send,
             dismissNotice = controller::dismissNotice,
             toggleFullscreen = {
                 activity?.requestedOrientation =
                     if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             },
             invite = { inviting = true },
+            chat = chatModel.actions,
         ),
         video = { VideoSurface(controller.player, Modifier) },
     )
