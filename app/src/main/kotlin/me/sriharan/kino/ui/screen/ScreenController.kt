@@ -367,7 +367,11 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         attached = viewModelScope.launch {
             launch {
                 s.events.collect { e ->
-                    if (e is SessionEvent.Closed) leave(sendReason = true, reason = SessionEnd.describe(e.reason))
+                    if (e is SessionEvent.Closed) {
+                        leave(sendReason = true, reason = SessionEnd.describe(e.reason))
+                        // The theatre needs a newer Kino (C-19.5): the lobby offers the update.
+                        if (e.reason == "update_required") app.updates.updateRequired()
+                    }
                 }
             }
             // Re-match after every playlist change and every new candidate (§5).

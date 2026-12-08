@@ -53,7 +53,8 @@ sealed interface InstallOutcome {
 
 /** The lobby's update card (Windows' update bar). */
 data class UpdateNotice(val kind: Kind, val title: String, val message: String, val action: Action? = null) {
-    enum class Kind { INFO, SUCCESS, WARNING }
+    /** REQUIRED: a theatre needs a newer Kino (C-19.5). */
+    enum class Kind { INFO, SUCCESS, WARNING, REQUIRED }
 
     sealed interface Action {
         val label: String
@@ -66,6 +67,11 @@ data class UpdateNotice(val kind: Kind, val title: String, val message: String, 
         /** "What's new": a release page. */
         data class Open(val url: String) : Action {
             override val label = "What's new"
+        }
+
+        /** "Get Kino": the download page, when no newer release is known yet (C-19.5). */
+        data class Download(val url: String) : Action {
+            override val label = "Get Kino"
         }
     }
 }
@@ -132,6 +138,9 @@ class UpdateController(
     private var started = false
     private var download: Job? = null
 
+    /** A theatre answered `update_required` (C-19.5): the card says so until Kino is updated or it is dismissed. */
+    private var required = false
+
     /** Once per launch: clean up, say "Kino updated to <v>" if so, then check after [firstDelay] and every [every]. */
     fun start(firstDelay: Duration = START_DELAY, every: Duration = CHECK_EVERY) {
         if (started) return
@@ -183,10 +192,11 @@ class UpdateController(
             _state.update {
                 it.copy(
                     available = newer.version,
-                    notice = UpdateNotice(UpdateNotice.Kind.INFO, "Kino ${newer.version} is available", "You have $current.", UpdateNotice.Action.Offer),
+                    notice = if (required) requiredNotice(newer) else UpdateNotice(UpdateNotice.Kind.INFO, "Kino ${newer.version} is available", "You have $current.", UpdateNotice.Action.Offer),
                 )
             }
-            if (manual) offer() else maybeOffer()
+            // Needed to join: the dialog opens in the lobby even for a skipped version.
+            if (manual || (required && inLobby)) offer() else maybeOffer()
         } else if (manual) {
             _state.update {
                 it.copy(
@@ -200,10 +210,34 @@ class UpdateController(
         }
     }
 
+    /**
+     * A theatre refused this version (`update_required`, C-19.5; Windows links its download page, the web says
+     * "Reload the page"): the lobby's card says Kino needs updating, with **Update** (the update dialog) once a newer
+     * release is known; a check starts at once if none is, and until one is found the card offers **Get Kino** (the
+     * download page). The dialog opens by itself in the lobby, even for a skipped version.
+     */
+    fun updateRequired() {
+        required = true
+        val r = release
+        _state.update { it.copy(notice = requiredNotice(r)) }
+        if (r != null) {
+            if (inLobby) offer()
+        } else {
+            scope.launch { check(manual = false) }
+        }
+    }
+
+    private fun requiredNotice(r: Updates.Release?) = UpdateNotice(
+        UpdateNotice.Kind.REQUIRED,
+        "Update Kino to join",
+        if (r != null) "That theatre needs a newer version than $current. Kino ${r.version} is ready to install." else "That theatre needs a newer version than $current.",
+        if (r != null) UpdateNotice.Action.Offer else UpdateNotice.Action.Download(DOWNLOAD_PAGE),
+    )
+
     /** The lobby is (or isn't) on screen; the dialog offers itself only there. */
     fun setInLobby(lobby: Boolean) {
         inLobby = lobby
-        if (lobby) maybeOffer()
+        if (lobby && required && release != null) offer() else if (lobby) maybeOffer()
         else if (_state.value.dialog is UpdateDialog.Offer) _state.update { it.copy(dialog = null) } // an invite opened a screen
     }
 
@@ -247,7 +281,10 @@ class UpdateController(
         _state.update { it.copy(dialog = null) }
     }
 
-    fun dismissNotice() = _state.update { it.copy(notice = null) }
+    fun dismissNotice() {
+        required = false
+        _state.update { it.copy(notice = null) }
+    }
 
     /** "Update now": asks for Android's permission first if needed, then downloads, checks and installs. */
     fun updateNow() {
@@ -323,5 +360,8 @@ class UpdateController(
     companion object {
         val START_DELAY = 5.seconds
         val CHECK_EVERY = 6.hours
+
+        /** Kino's download page, opened on Android's section (downloads go through kino.sriharan.me, never GitHub). */
+        const val DOWNLOAD_PAGE = "https://kino.sriharan.me/download#android"
     }
 }

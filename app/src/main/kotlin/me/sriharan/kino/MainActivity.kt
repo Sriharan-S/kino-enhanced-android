@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
 fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableStateFlow(null)) {
     val controller: ScreenController = viewModel(factory = viewModelFactory { initializer { ScreenController(app) } })
     val lobby: LobbyViewModel = viewModel(
-        factory = viewModelFactory { initializer { LobbyViewModel(app.http, app.prefs, app.kinoDir, controller) } },
+        factory = viewModelFactory { initializer { LobbyViewModel(app.http, app.prefs, app.kinoDir, controller, app.updates::updateRequired) } },
     )
     val session by controller.session.collectAsStateWithLifecycle()
     val updates = app.updates

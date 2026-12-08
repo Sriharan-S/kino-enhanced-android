@@ -90,6 +90,8 @@ class LobbyViewModel(
     private val prefs: LocalPrefs,
     private val dataDir: File,
     private val starter: SessionStarter,
+    /** A theatre refused this version (C-19.5): the updater offers the update. */
+    private val updateRequired: () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(LobbyUiState(name = prefs.displayName ?: ""))
     val state: StateFlow<LobbyUiState> = _state.asStateFlow()
@@ -291,6 +293,7 @@ class LobbyViewModel(
             throw e
         } catch (e: Exception) {
             showMessage(friendlyError(e))
+            if (e is TheatreException && e.code == "update_required") updateRequired()
         } finally {
             _state.update { it.copy(busy = null) }
         }

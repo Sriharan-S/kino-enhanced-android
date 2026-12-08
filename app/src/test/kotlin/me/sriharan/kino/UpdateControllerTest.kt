@@ -101,6 +101,46 @@ class UpdateControllerTest {
 
     private fun UpdateController.begin() = start(firstDelay = Duration.ZERO, every = 6.hours)
 
+    /** A theatre refused this version (C-19.5): the card says so; the dialog opens in the lobby, even for a skipped version. */
+    @Test
+    fun update_required_offers_the_update() = test {
+        val c = controller(store = Store(skippedVersion = "0.2.0"))
+        c.setInLobby(true)
+        c.updateRequired() // nothing known yet: a check starts
+        val found = c.state.until { it.available != null && it.dialog != null }
+        assertEquals(
+            UpdateNotice(UpdateNotice.Kind.REQUIRED, "Update Kino to join", "That theatre needs a newer version than 0.1.0. Kino 0.2.0 is ready to install.", UpdateNotice.Action.Offer),
+            found.notice,
+        )
+        assertTrue((found.dialog as UpdateDialog.Offer).manual)
+        c.closeDialog()
+        c.dismissNotice()
+        assertNull(c.state.value.notice)
+    }
+
+    @Test
+    fun update_required_with_no_release_found_links_the_download_page() = test {
+        val c = controller(http = github(latest = null))
+        c.updateRequired()
+        val n = c.state.value.notice!!
+        assertEquals("Update Kino to join", n.title)
+        assertEquals("That theatre needs a newer version than 0.1.0.", n.message)
+        assertEquals(UpdateNotice.Action.Download("https://kino.sriharan.me/download#android"), n.action)
+        assertEquals("Get Kino", n.action!!.label)
+    }
+
+    /** Known already, in a screen: the dialog waits for the lobby. */
+    @Test
+    fun update_required_in_a_screen_offers_in_the_lobby() = test {
+        val c = controller(store = Store(skippedVersion = "0.2.0"))
+        c.begin()
+        c.state.until { it.available != null }
+        c.updateRequired()
+        assertNull(c.state.value.dialog)
+        c.setInLobby(true)
+        assertTrue(c.state.value.dialog is UpdateDialog.Offer)
+    }
+
     @Test
     fun offered_only_in_the_lobby_and_once_per_version_per_launch() = test {
         val c = controller()

@@ -54,6 +54,7 @@ fun UpdateNoticeCard(notice: UpdateNotice, actions: UpdateActions) {
         UpdateNotice.Kind.INFO -> KinoIcons.info to MaterialTheme.colorScheme.primary
         UpdateNotice.Kind.SUCCESS -> KinoIcons.check to kino.success
         UpdateNotice.Kind.WARNING -> KinoIcons.wifiOff to kino.warning
+        UpdateNotice.Kind.REQUIRED -> KinoIcons.refresh to kino.warning
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -68,6 +69,7 @@ fun UpdateNoticeCard(notice: UpdateNotice, actions: UpdateActions) {
                     when (action) {
                         UpdateNotice.Action.Offer -> actions.offer()
                         is UpdateNotice.Action.Open -> uri.openUri(action.url)
+                        is UpdateNotice.Action.Download -> uri.openUri(action.url)
                     }
                 }) { Text(action.label) }
             }

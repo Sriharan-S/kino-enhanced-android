@@ -117,4 +117,16 @@ class UpdateScreenshotTest {
         }
         compose.onRoot().captureRoboImage("build/screenshots/update-lobby-checking-dark.png")
     }
+
+    /** A theatre refused this version (C-19.5): why, and the card's Update (or Get Kino while no release is known). */
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun lobbyUpdateRequired() {
+        val required = UpdateNotice(UpdateNotice.Kind.REQUIRED, "Update Kino to join", "That theatre needs a newer version than 0.1.0. Kino 0.2.0 is ready to install.", UpdateNotice.Action.Offer)
+        compose.setContent {
+            KinoTheme(dark = true) {
+                LobbyScreen(lobby.copy(message = "This version of Kino is too old for that theatre. Please update."), actions, UpdateUiState(current = "0.1.0", available = "0.2.0", notice = required), UpdateActions())
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/update-lobby-required-dark.png")
+    }
 }

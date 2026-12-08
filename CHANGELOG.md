@@ -22,6 +22,9 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   until you tap Dismiss or the next video starts. When the theatre refuses something (for example a missing
   permission), Kino now says so. In fullscreen the notices show over the video, bottom right. Tested by unit and
   screenshot tests, not yet on a phone by hand.
+- **When a theatre needs a newer Kino:** the lobby now says "Update Kino to join" with an **Update** button that opens
+  the in-app update, and it opens by itself once the new version is found. Tested by unit and screenshot tests, not
+  yet on a phone by hand.
 
 ## 0.3.3 — 2026-12-09
 
