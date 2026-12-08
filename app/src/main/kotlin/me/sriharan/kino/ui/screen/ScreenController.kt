@@ -25,6 +25,7 @@ import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
 import me.sriharan.kino.core.media.BesideSubtitles
 import me.sriharan.kino.core.media.FolderMedia
+import me.sriharan.kino.core.media.Incoming
 import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.LinkItems
 import me.sriharan.kino.core.media.PlayerPrefs
@@ -630,7 +631,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
      * them all as candidates, then (adding, with `playlist.add`) add those not already on the playlist by the same
      * name, in chunks of 100; otherwise say how many items now have a file here.
      */
-    private suspend fun offerNow(uris: List<Uri>, add: Boolean, names: List<String>? = null, openNow: Boolean = false) {
+    private suspend fun offerNow(uris: List<Uri>, add: Boolean, names: List<String>? = null, openNow: Boolean = false, shared: Boolean = false) {
         val s = _session.value ?: return
         val known = _candidates.value.associateBy { it.path }
         val named = uris.mapIndexed { i, u -> u to (names?.getOrNull(i) ?: MediaProbe.displayName(app, u) ?: u.lastPathSegment ?: "") }
@@ -668,6 +669,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             for (chunk in fresh.chunked(100)) s.addToPlaylist(chunk.map { ScreenSession.NewItem("local", it.name, it.duration) })
             val skipped = files.size - fresh.size
             when {
+                shared -> showNotice(Incoming.added(fresh.size, skipped, fresh.firstOrNull()?.name ?: "")) // Windows' drop texts
                 fresh.isEmpty() -> showNotice("Already on the playlist.")
                 skipped > 0 -> showNotice("Added ${fresh.size}; $skipped already on the playlist.")
             }
@@ -675,6 +677,61 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             showNotice(friendlyError(e))
         }
     }
+
+    // ---- Shared to Kino, or opened with it (C-13.6) ----------------------------------------------
+
+    /**
+     * Files shared to Kino or opened with it, as a drop on Windows (wiki Reference-Playlist-and-Media §7.1,
+     * [Incoming.decide]): alone, the first plays here; in a screen one file can be your copy of the current item, or
+     * they are added (with `playlist.add`) or matched. Subtitle files among them wait for their video (C-17.2).
+     * [lobbyMessage] says what couldn't be used when no screen is open.
+     */
+    fun receiveFiles(uris: List<Uri>, lobbyMessage: (String) -> Unit) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val named = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.map { u -> Triple(u, MediaProbe.displayName(app, u) ?: u.lastPathSegment ?: "", runCatching { app.contentResolver.getType(u) }.getOrNull()) }
+            }
+            val (subs, rest) = named.partition { BesideSubtitles.isSubtitle(it.second) }
+            val media = rest.filter { FolderMedia.isMedia(it.second, it.third) }.sortedWith { a, b -> MediaMatch.naturalCompare(a.second, b.second) }
+            val s = _session.value
+            val item = s?.currentItem?.value
+            val needsFile = item != null && item.isLocal && item.id !in _mapping.value
+            when (Incoming.decide(media.size, s != null, needsFile, s?.can(Permissions.PLAYLIST_ADD) == true)) {
+                Incoming.Action.None -> if (s == null) lobbyMessage(Incoming.NOT_MEDIA) else {
+                    keepBeside(subs.map { it.second to it.first.toString() })
+                    showNotice(if (subs.isNotEmpty()) FolderMedia.SUBTITLES_KEPT else Incoming.NOTHING)
+                }
+                Incoming.Action.PlayHere -> openAlone(media[0].first)
+                Incoming.Action.UseAsCopy -> {
+                    keepBeside(subs.map { it.second to it.first.toString() })
+                    pickFor(item!!, media[0].first)
+                    showNotice(Incoming.usingAsCopy(media[0].second, item.name))
+                }
+                Incoming.Action.Add, Incoming.Action.Match -> {
+                    keepBeside(subs.map { it.second to it.first.toString() })
+                    offerNow(media.map { it.first }, add = s!!.can(Permissions.PLAYLIST_ADD), names = media.map { it.second }, shared = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * A link shared to Kino (C-13.6): in a screen it is added as Add a link… does (played at once when nothing plays),
+     * with `playlist.add_external`; alone it plays here, except YouTube, which plays only in a screen.
+     */
+    fun receiveLink(url: String, lobbyMessage: (String) -> Unit) {
+        val s = _session.value
+        if (s == null) {
+            if (YouTube.videoId(url) != null) lobbyMessage(Solo.YOUTUBE_ALONE) else playLinkAlone(url)
+            return
+        }
+        if (!s.can(Permissions.PLAYLIST_ADD_EXTERNAL)) return showNotice(Incoming.NO_LINK_PERMISSION)
+        addLink(url, openNow = false, announce = true)
+    }
+
+    /** A timed notice from outside the controller (what was shared couldn't be used). */
+    fun say(text: String) = showNotice(text)
 
     /** A notice (C-19.4): timed (6 s) unless [sticky]; the same text again restarts it. */
     private fun showNotice(text: String, sticky: Boolean = false) {
@@ -699,7 +756,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
      * direct link (named after its last path segment; the host's player fills in its length, §13). **Open now**, or
      * nothing playing yet, plays it after the current item; otherwise it goes at the end.
      */
-    fun addLink(text: String, openNow: Boolean) {
+    fun addLink(text: String, openNow: Boolean, announce: Boolean = false) {
         val s = _session.value ?: return
         val t = text.trim()
         if (!LinkItems.isAddable(t)) return
@@ -712,9 +769,11 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     val name = try { YouTube.title(app.http, id) } finally { _progress.value = null }
                     if (playNow) s.loadYouTube(YouTube.watchUrl(id), name)
                     else s.addToPlaylist(listOf(ScreenSession.NewItem.youTube(id, name)))
+                    if (announce) showNotice(Incoming.addedLink(name))
                 } else {
                     val name = LinkItems.name(t)
                     if (playNow) s.loadUrl(t, name, null) else s.addToPlaylist(listOf(ScreenSession.NewItem.link(t, name)))
+                    if (announce) showNotice(Incoming.addedLink(name))
                 }
             } catch (e: Exception) {
                 showNotice(friendlyError(e))

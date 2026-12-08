@@ -25,6 +25,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 - **When a theatre needs a newer Kino:** the lobby now says "Update Kino to join" with an **Update** button that opens
   the in-app update, and it opens by itself once the new version is found. Tested by unit and screenshot tests, not
   yet on a phone by hand.
+- **Open with Kino and Share to Kino:** share video files (one or several) or a link from another app to Kino, or open a
+  video with Kino. In a screen they are added to the playlist, used as your copy of what's playing, or matched, as
+  dropping files does on Windows; outside a screen a file or link plays alone. Shared text with an invite in it joins
+  that screen. Tested by unit tests, not yet on a phone by hand.
 
 ## 0.3.3 — 2026-12-09
 

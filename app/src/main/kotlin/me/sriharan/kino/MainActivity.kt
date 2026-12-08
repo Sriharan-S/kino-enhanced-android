@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import me.sriharan.kino.core.identity.Profiles
+import me.sriharan.kino.core.media.Incoming
 import me.sriharan.kino.ui.lobby.AloneActions
 import me.sriharan.kino.ui.lobby.AloneUiState
 import me.sriharan.kino.ui.lobby.LobbyActions
@@ -38,8 +39,8 @@ import me.sriharan.kino.ui.solo.SoloRoute
 import me.sriharan.kino.ui.theme.KinoTheme
 
 class MainActivity : ComponentActivity() {
-    /** An invite link this activity was opened with (kino://join/… or the invite page), until the lobby takes it. */
-    private val invites = MutableStateFlow<String?>(null)
+    /** What another app handed Kino (an invite, files, shared text), until the app's root takes it (C-13.6). */
+    private val received = MutableStateFlow<Received?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,20 +50,21 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) intent?.getStringExtra(EXTRA_PROFILE)?.let { app.profiles.use(it) }
         showProfileInRecents(this, app.profile)
         enableEdgeToEdge()
-        if (savedInstanceState == null) invites.value = intent?.dataString
+        if (savedInstanceState == null) received.value = Received.from(intent)
         (application as KinoApplication).updates.start()
-        setContent { KinoTheme { KinoApp(application as KinoApplication, invites) } }
+        setContent { KinoTheme { KinoApp(application as KinoApplication, received) } }
     }
 
+    // Kino is one task (singleTask): a share or "Open with" while it runs arrives here, in the running screen.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        invites.value = intent.dataString
+        received.value = Received.from(intent)
     }
 }
 
 /** The app's root: the screen while in one, else the lobby. */
 @Composable
-fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableStateFlow(null)) {
+fun KinoApp(app: KinoApplication, received: MutableStateFlow<Received?> = MutableStateFlow(null)) {
     val controller: ScreenController = viewModel(factory = viewModelFactory { initializer { ScreenController(app) } })
     val lobby: LobbyViewModel = viewModel(
         factory = viewModelFactory { initializer { LobbyViewModel(app.http, app.prefs, app.kinoDir, controller, app.updates::updateRequired) } },
@@ -83,12 +85,21 @@ fun KinoApp(app: KinoApplication, invites: MutableStateFlow<String?> = MutableSt
 
     // A screen that ends (kicked, closed, a reconnect that gave up) returns to the lobby with the reason (C-19.2).
     LaunchedEffect(controller) { controller.ended.collect { lobby.showMessage(it) } }
-    // An invite from outside: join it (leaving any current screen), as Windows does with kino:// (§9.3).
+    // From another app (C-13.6): an invite joins (leaving any current screen), as Windows does with kino:// (§9.3);
+    // files go to the screen as a drop does on Windows, or play alone; a shared link is added or played; shared text
+    // with an invite in it joins.
     LaunchedEffect(lobby) {
-        invites.collect { link ->
-            if (link != null) {
-                invites.value = null
-                lobby.openInvite(link)
+        received.collect { r ->
+            if (r == null) return@collect
+            received.value = null
+            when (r) {
+                is Received.Invite -> lobby.openInvite(r.text)
+                is Received.Files -> controller.receiveFiles(r.uris, lobby::showMessage)
+                is Received.Text -> when (val t = Incoming.text(r.text)) {
+                    is Incoming.Text.Invite -> lobby.openInvite("${t.link.theatreId}/${t.link.code}")
+                    is Incoming.Text.Link -> controller.receiveLink(t.url, lobby::showMessage)
+                    null -> if (controller.session.value != null) controller.say(Incoming.NOTHING_IN_TEXT) else lobby.showMessage(Incoming.NOTHING_IN_TEXT)
+                }
             }
         }
     }
