@@ -18,6 +18,9 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   over it and fade 3 s after the last tap while playing. The display stays awake while the screen plays.
 - **Invites:** `Invite…` in the Viewers tab shows the code and link and shares them through Android's share sheet.
   `kino://` links (the invite page's "Open in the Kino app") open Kino and join the screen.
+- **In the background:** while you are in a screen, Kino keeps playing and in sync with the app in the background, and
+  a media notification shows what plays and in which screen, with previous, play/pause and next (through the screen,
+  with your permissions). A call or another app's sound mutes Kino here and unmutes it after, without pausing anyone.
 - **Fixed while porting (as in Kino for Windows and on the web):** a drop in the second after joining now reconnects; a
   refused reconnect ends the screen once; one clock-sync round at a time; leaving switches the sync engine off.
 - **Core, ported from Kino for Windows with its tests:** the protocol v1 types and permissions; clock sync, the rate

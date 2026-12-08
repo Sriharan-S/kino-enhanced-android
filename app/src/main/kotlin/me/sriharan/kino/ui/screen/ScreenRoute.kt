@@ -1,5 +1,6 @@
 package me.sriharan.kino.ui.screen
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -55,7 +56,11 @@ fun VideoSurface(player: MpvPlayer, modifier: Modifier = Modifier) {
 /** The media types the file pickers offer (any video or audio; libmpv plays practically every format). */
 private val MEDIA_TYPES = arrayOf("video/*", "audio/*")
 
-/** Collects the session and the player into [ScreenUiState] and shows [ScreenUi]. */
+/**
+ * Collects the session and the player into [ScreenUiState] and shows [ScreenUi]. The fullscreen button locks the
+ * orientation it asks for (as video players do); leaving the screen releases it.
+ */
+@SuppressLint("SourceLockedOrientationActivity")
 @Composable
 fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val scope = rememberCoroutineScope()

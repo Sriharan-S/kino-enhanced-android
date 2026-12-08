@@ -17,6 +17,10 @@ class KinoApplication : Application() {
 
     val prefs: LocalPrefs by lazy { LocalPrefs(this) }
 
+    /** What the media notification's buttons do while a screen is open (PlaybackService). */
+    @Volatile
+    var screenActions: me.sriharan.kino.player.PlaybackService.Actions? = null
+
     /** Where the last good theatre list is cached. */
     val kinoDir: File get() = filesDir
 }

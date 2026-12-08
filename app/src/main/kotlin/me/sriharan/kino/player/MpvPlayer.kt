@@ -173,6 +173,9 @@ class MpvPlayer(context: Context) : Playback {
 
     fun setVolume(percent: Double) = mpv.setPropertyDouble("volume", percent)
 
+    /** Muted while another app has the audio (a call, a voice note); playback carries on, in sync. */
+    fun setFocusMuted(muted: Boolean) = mpv.setPropertyBoolean("mute", muted)
+
     fun destroy() {
         runCatching { mpv.destroy() }
     }

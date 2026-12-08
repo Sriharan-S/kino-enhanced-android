@@ -30,6 +30,7 @@ import me.sriharan.kino.core.protocol.Item
 import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.player.MediaProbe
 import me.sriharan.kino.player.MpvPlayer
+import me.sriharan.kino.player.PlaybackService
 import me.sriharan.kino.ui.friendlyError
 import me.sriharan.kino.ui.lobby.SessionStarter
 import kotlin.math.max
@@ -95,6 +96,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     private suspend fun leave(sendReason: Boolean, reason: String? = null) {
         val s = _session.value ?: return
+        app.screenActions = null
+        PlaybackService.stop(app)
         attached?.cancel()
         attached = null
         _session.value = null
@@ -131,6 +134,20 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             }
             launch { combine(s.currentItem, _mapping) { item, map -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
             launch { player.loadsFlow.collect { onFileLoaded(s) } }
+            // The media notification: what plays and in which screen, kept up to date (wiki Reference-Player-Layout §19).
+            launch {
+                combine(s.currentItem, s.screen, player.pausedFlow) { item, screen, paused -> Triple(item, screen, paused) }
+                    .collect { (item, screen, paused) ->
+                        PlaybackService.update(app, item?.name ?: screen?.name ?: "Kino", "${screen?.name ?: s.code.value} · ${theatre.name}", !paused)
+                    }
+            }
+        }
+        app.screenActions = object : PlaybackService.Actions {
+            override fun toggle() = togglePlay()
+            override fun skip(next: Boolean) {
+                viewModelScope.launch { runCatching { s.skip(next) } }
+            }
+            override fun muteForFocus(muted: Boolean) = player.setFocusMuted(muted)
         }
     }
 
