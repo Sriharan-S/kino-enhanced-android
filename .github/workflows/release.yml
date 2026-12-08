@@ -55,14 +55,20 @@ jobs:
       - name: Name the APKs and checksum them
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_CERT_SHA256: e164c3bc1a03ab01cff4f39a8830ce7be24ceef123458f6f71b153dd79b48f01
         run: |
           mkdir assets
+          # The newest build-tools (the runner has several; a bare glob would pass them all as arguments)
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             src="app/build/outputs/apk/release/app-$abi-release.apk"
             test -f "$src" || { echo "missing $src (unsigned?)"; exit 1; }
-            "$ANDROID_HOME"/build-tools/*/apksigner verify "$src"
+            "$apksigner" verify --print-certs "$src" | tee certs.txt
+            # Kino's release key: the fingerprint in kino.sriharan.me/.well-known/assetlinks.json
+            grep -qi "certificate SHA-256 digest: $RELEASE_CERT_SHA256" certs.txt || { echo "$src isn't signed with the release key"; exit 1; }
             cp "$src" "assets/Kino-$VERSION-$abi.apk"
           done
+          rm certs.txt
           cd assets && sha256sum Kino-* | sort -k2 > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Release notes
         env:

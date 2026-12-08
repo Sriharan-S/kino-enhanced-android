@@ -1,9 +1,12 @@
 # Changelog
 
-All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases will be
+All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.1.0 — 2026-12-08
+
+The first Kino for Android. It has been tested in CI (unit and screenshot tests, an emulator, a live theatre), not yet
+on a phone by hand.
 
 - **Start of the Android client:** Kotlin, Jetpack Compose and libmpv, Android 8 and later. The app has the original
   Kino's logo as its launcher icon (adaptive, with a themed-icon layer), its colours and Lexend, and follows the
