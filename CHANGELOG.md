@@ -3,7 +3,9 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.3.1 — 2026-12-08
+
+YouTube fixes. Tested in CI (unit and screenshot tests, an emulator, a live theatre), not yet on a phone by hand.
 
 - **YouTube stays closer in sync:** YouTube can't change speed, so a drift between 0.5 and 1.5 s used to stay until it
   grew past 1.5 s. Now a drift that stays over 0.5 s for 6 s gets one seek (as on Windows and the web).
