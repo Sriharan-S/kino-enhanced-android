@@ -5,6 +5,8 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 
 ## Unreleased
 
+- **Tested on a device against a theatre:** CI now runs the app on an emulator in a screen on a local theatre, with a
+  second viewer: the viewer count, chat, Add a link… and Play reaching the other viewer.
 - **Taps and keys:** tap the video to play or pause for everyone (with permission), double-tap for fullscreen; in
   fullscreen a tap first brings the controls back. With a keyboard, Kino's shortcuts work as on Windows and the web:
   Space or K, ←/→ 5 s, J/L 10 s, ↑/↓ volume, M mute, F fullscreen, Esc, N/P next and previous, Home restart (alone

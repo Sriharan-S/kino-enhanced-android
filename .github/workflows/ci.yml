@@ -52,11 +52,30 @@ jobs:
             app/build/reports
 
   device:
-    name: Device tests (Android emulator)
+    name: Device tests (Android emulator, local theatre)
     runs-on: ubuntu-24.04
     needs: build
     steps:
       - uses: actions/checkout@v7
+      # The screen test (ScreenDeviceTest) runs against a local theatre on this machine, which the emulator reaches as
+      # 10.0.2.2 (debug builds allow cleartext to it only).
+      - name: Check out the theatre (main repo)
+        uses: actions/checkout@v7
+        with:
+          repository: Sriharan-S/kino-enhanced
+          path: _kino
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: _kino/theatre/package-lock.json
+      - name: Start a local theatre
+        working-directory: _kino/theatre
+        run: |
+          npm ci
+          npx wrangler dev --port 8787 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/info > /dev/null && exit 0; sleep 1; done
+          cat wrangler.log; exit 1
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -75,12 +94,14 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew :app:connectedDebugAndroidTest --console=plain
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.kinoTheatre=http://10.0.2.2:8787 --console=plain
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: device-reports
           path: app/build/reports/androidTests
+      - if: failure()
+        run: cat _kino/theatre/wrangler.log || true
 
   live:
     name: Live theatre tests (local theatre from the main repo)

@@ -1,0 +1,121 @@
+package me.sriharan.kino
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import me.sriharan.kino.core.ScreenSession
+import me.sriharan.kino.core.identity.DeviceIdentity
+import me.sriharan.kino.core.net.TheatreApi
+import me.sriharan.kino.core.net.TheatreEntry
+import me.sriharan.kino.core.net.TheatreNetwork
+import me.sriharan.kino.core.protocol.CreateScreenRequest
+import me.sriharan.kino.core.sync.Playback
+import me.sriharan.kino.ui.screen.ScreenController
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * The screen on a device against a real theatre (roadmap C-0.2's device tests; CI starts a local theatre and passes its
+ * address as the instrumentation argument `kinoTheatre`, http://10.0.2.2:8787 from the emulator). The app creates a
+ * screen; a second viewer, a [ScreenSession] in this test, joins it; then the app's own UI is driven: the viewer count,
+ * chat from the other viewer, Add a link…, and Play reaching the other viewer through the theatre.
+ * Without the argument the test is skipped, not passed.
+ */
+@RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
+class ScreenDeviceTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val url: String? = InstrumentationRegistry.getArguments().getString("kinoTheatre")?.takeIf { it.isNotBlank() }
+    private var guest: ScreenSession? = null
+
+    @Before
+    fun theatre() = assumeTrue("Pass -e kinoTheatre <url> (CI: a local theatre) to run the device screen test.", url != null)
+
+    @After
+    fun close() {
+        runBlocking { guest?.close() }
+        val controller = ViewModelProvider(compose.activity)[ScreenController::class.java]
+        compose.runOnUiThread { controller.leaveNow() }
+    }
+
+    /** The other viewer's player: nothing loaded (it only follows the theatre's messages). */
+    private class NoPlayer : Playback {
+        override val position: Double? = null
+        override val mediaDuration: Double? = null
+        override val isPaused = true
+        override val isBuffering = false
+        override fun setPaused(paused: Boolean) = Unit
+        override fun seek(seconds: Double) = Unit
+        override fun setSpeed(speed: Double) = Unit
+    }
+
+    private fun waitForText(text: String, ms: Long = 15_000) =
+        compose.waitUntil(ms) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    fun a_screen_with_another_viewer() {
+        val app = compose.activity.application as KinoApplication
+        val api = TheatreApi(url!!.toHttpUrl())
+        val entry = TheatreEntry("ci", "CI theatre", url)
+        val controller = ViewModelProvider(compose.activity)[ScreenController::class.java]
+
+        // The app creates a hidden screen, as Create a screen does.
+        runBlocking {
+            withContext(Dispatchers.Main) {
+                controller.create(api, entry, CreateScreenRequest("Device test", "public", null, hidden = true), "Phone")
+            }
+        }
+        waitForText("Device test")
+        val code = controller.session.value!!.code.value
+
+        // A second viewer joins through the theatre.
+        val other = runBlocking {
+            val (found, _) = TheatreNetwork(listOf(entry)).resolve(code)
+            assertNotNull(found)
+            val identity = DeviceIdentity.loadOrCreate(File(app.cacheDir, "device-test-guest"))
+            ScreenSession.joinResolved(found!!.api, identity, NoPlayer(), found.screen, "Guest", null)
+        }
+        guest = other
+        waitForText("Viewers 2")
+
+        // Their chat reaches the app's Chat tab.
+        runBlocking { other.sendChat("Hello from the guest") }
+        compose.onNodeWithText("Chat").performClick()
+        waitForText("Hello from the guest")
+
+        // Add a link… from the Playlist tab: with nothing playing it plays at once, for both.
+        compose.onNodeWithText("Playlist", substring = true).performClick()
+        compose.onNodeWithText("Add a link…").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("http://10.0.2.2:8787/clip.mp4")
+        compose.onNodeWithText("Add").performClick()
+        waitForText("clip.mp4")
+        runBlocking { withTimeout(15_000) { while (other.currentItem.value?.name != "clip.mp4") kotlinx.coroutines.delay(100) } }
+        assertEquals("url", other.currentItem.value?.kind)
+
+        // Play on the phone: the theatre's anchor reaches the other viewer as playing.
+        compose.onNode(hasContentDescription("Play")).performClick()
+        runBlocking { withTimeout(15_000) { while (other.engine.anchor?.isPlaying != true) kotlinx.coroutines.delay(100) } }
+    }
+}
