@@ -28,7 +28,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   sync details over the video (off by default).
 - **People and the screen:** the viewers list with what you may do to each (co-host, host, roles, permissions, mute,
   kick, ban), roles and overrides, screen settings, ready checks and "wait for everyone", and playlist row actions.
-- **Releases:** one APK per processor type, signed, published on GitHub with checksums.
+- **Releases and updates:** one APK per processor type, signed, published on GitHub with checksums. Kino checks for a
+  new version at start and every 6 hours and offers it in the lobby (never in a screen); **Update now** downloads the
+  file for this phone, checks it against the release's checksums and installs it (Android asks once to allow Kino to
+  install updates).
 - **Fixed while porting (as in Kino for Windows and on the web):** a drop in the second after joining now reconnects; a
   refused reconnect ends the screen once; one clock-sync round at a time; leaving switches the sync engine off.
 - **Core, ported from Kino for Windows with its tests:** the protocol v1 types and permissions; clock sync, the rate
