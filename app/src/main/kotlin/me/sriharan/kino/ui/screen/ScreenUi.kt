@@ -142,6 +142,8 @@ class ScreenActions(
     val toggleFullscreen: () -> Unit = {},
     /** Opens the Add a link dialog. */
     val addLink: () -> Unit = {},
+    /** Screen settings' Save diagnostics… (§8.2). */
+    val saveDiagnostics: () -> Unit = {},
     /** The resume banner's Resume from (a seek for everyone) and ✕. */
     val resumeFrom: () -> Unit = {},
     val dismissResume: () -> Unit = {},

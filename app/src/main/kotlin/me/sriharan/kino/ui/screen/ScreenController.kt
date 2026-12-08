@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import me.sriharan.kino.KinoApplication
+import me.sriharan.kino.core.Diag
+import me.sriharan.kino.core.DiagReport
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
@@ -642,6 +644,42 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 }
             } catch (e: Exception) {
                 _notice.value = friendlyError(e)
+            }
+        }
+    }
+
+    // ---- Diagnostics (wiki Reference-Subtitles-View-and-Storage §8) ---------------------------
+
+    /** The name the save picker suggests. */
+    fun diagnosticsFileName(): String = DiagReport.fileName(_session.value?.code?.value, java.time.LocalDateTime.now())
+
+    /** Save diagnostics…: the log with Windows' header lines, written where the user chose. */
+    fun saveDiagnostics(uri: Uri) {
+        val s = _session.value
+        viewModelScope.launch {
+            val self = s?.self?.value
+            val header = DiagReport.header(
+                version = app.version,
+                device = "Android ${android.os.Build.VERSION.RELEASE}, API ${android.os.Build.VERSION.SDK_INT}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                webView = runCatching { androidx.webkit.WebViewCompat.getCurrentWebViewPackage(app)?.versionName }.getOrNull(),
+                code = s?.code?.value,
+                theatre = _theatre.value?.name,
+                selfId = self?.id,
+                role = DiagReport.role(s != null, self?.isHost == true, self?.actingHost == true),
+                clockOffsetMs = s?.clock?.offset ?: 0.0,
+                rttMs = s?.clock?.rttMs ?: Double.NaN,
+                personalOffsetMs = s?.engine?.personalOffsetMs ?: 0.0,
+            )
+            val count = Diag.count
+            val text = Diag.text(header)
+            val name = MediaProbe.displayName(app, uri) ?: "the file"
+            _notice.value = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("no output")
+                }
+                DiagReport.saved(count, name)
+            } catch (e: Exception) {
+                "Couldn't save the diagnostics (${e.message ?: e.javaClass.simpleName})."
             }
         }
     }

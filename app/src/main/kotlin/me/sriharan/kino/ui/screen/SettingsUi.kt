@@ -37,13 +37,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.sriharan.kino.core.people.People
+import me.sriharan.kino.core.DiagReport
 import me.sriharan.kino.core.people.People.SettingsDraft
 import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.ui.KinoIcons
 
 @Composable
-fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit) {
-    PeoplePage(onDismiss = onClose) { SettingsContent(state, p, onClose) }
+fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}) {
+    PeoplePage(onDismiss = onClose) { SettingsContent(state, p, onClose, saveDiagnostics) }
 }
 
 /**
@@ -51,7 +52,7 @@ fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit) 
  * `screen.settings`, a new code `screen.invite`, closing the screen being the host (not the acting host).
  */
 @Composable
-fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit) {
+fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}) {
     val screen = state.screen ?: return PageScaffold("Screen settings", onClose) { Hint("Connecting…") }
     val canEdit = state.can(Permissions.SCREEN_SETTINGS)
     var draft by remember { mutableStateOf(SettingsDraft.of(screen)) }
@@ -135,6 +136,10 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit)
                 border = BorderStroke(1.dp, error),
             ) { Text("Close screen…") }
         }
+        // Everyone can save one, for reporting a sync problem (§8.2, as Windows).
+        GroupHeading("Diagnostics")
+        Text(DiagReport.TEXT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = saveDiagnostics) { Text("Save diagnostics…") }
     }
     if (confirmCode) {
         ConfirmDialog(

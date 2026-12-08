@@ -96,6 +96,7 @@ fun LobbyScreen(
 ) {
     var nameDialog by rememberSaveable { mutableStateOf(false) }
     var createDialog by rememberSaveable { mutableStateOf(false) }
+    var aboutDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -145,6 +146,7 @@ fun LobbyScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (updates.current.isNotEmpty()) VersionFooter(updates, updateActions.check)
+                    TextButton(onClick = { aboutDialog = true }) { Text("About") }
                 }
             }
         }
@@ -152,6 +154,7 @@ fun LobbyScreen(
 
     if (nameDialog) NameDialog(state.name, onSave = { actions.setName(it); nameDialog = false }, onDismiss = { nameDialog = false })
     if (createDialog) CreateDialog(state, onCreate = { actions.create(it); createDialog = false }, onDismiss = { createDialog = false })
+    if (aboutDialog) AboutDialog(updates.current.ifEmpty { "?" }, onClose = { aboutDialog = false })
     state.password?.let { PasswordDialog(it, actions.submitPassword, actions.cancelPassword) }
     state.busy?.let { BusyDialog(it) }
     // The update dialog shows only here, in the lobby (never in a screen), and not over a join in progress.

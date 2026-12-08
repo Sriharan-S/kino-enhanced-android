@@ -75,6 +75,21 @@ class ScreenshotTest {
 
     @Test fun lobbyDark() = shot("lobby-dark", sample, dark = true)
 
+    /** About Kino (C-20.7), the card the lobby's About opens; tall, so the credits show. */
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun aboutCard() {
+        compose.setContent {
+            KinoTheme(dark = true) {
+                androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF0B0A0E)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        me.sriharan.kino.ui.lobby.AboutCard("0.2.0") {}
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/about-dark.png")
+    }
+
     /** Something plays alone: the row offers Back to video and Close (§15). */
     @Test fun lobbyPlayingAlone() {
         compose.setContent {

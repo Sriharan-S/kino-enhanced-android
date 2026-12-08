@@ -129,7 +129,7 @@ fun PeopleOverlayHost(state: ScreenUiState, actions: ScreenActions) {
     val p = actions.people
     when (val o = overlays.open) {
         null -> {}
-        PeopleOverlay.Settings -> SettingsDialog(state, p, close)
+        PeopleOverlay.Settings -> SettingsDialog(state, p, close, actions.saveDiagnostics)
         PeopleOverlay.Roles -> RolesDialog(state, p, close)
         is PeopleOverlay.Overrides -> OverridesDialog(state, o.id, p, close)
         is PeopleOverlay.Viewer -> {

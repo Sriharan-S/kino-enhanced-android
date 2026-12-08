@@ -5,6 +5,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 
 ## Unreleased
 
+- **Diagnostics:** Screen settings has **Save diagnostics…**: a text log of what this phone received, sent and did in the
+  screen (no chat, no file names), with the version, device and clock in its first lines, for reporting a sync problem.
+- **About:** the lobby's **About** shows the version, the licence and source, what stays on this phone and what is shared,
+  and the credits.
 - **Watch alone:** the lobby's **Watch alone:** row opens a file or plays a link on this phone, outside any screen
   (YouTube plays only in a screen). **Lobby** pauses it; the lobby then offers **Back to video** and **Close**. A file open
   alone becomes the first item of a screen you create (or is matched as your copy in one you join).

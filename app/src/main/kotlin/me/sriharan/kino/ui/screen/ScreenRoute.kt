@@ -194,6 +194,9 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         else controller.leaveNow()
     }
 
+    val saveDiag = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        if (uri != null) controller.saveDiagnostics(uri)
+    }
     var addingLink by remember { mutableStateOf(false) }
     if (addingLink) {
         AddLinkDialog(
@@ -281,6 +284,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             },
             invite = { inviting = true },
             addLink = { addingLink = true },
+            saveDiagnostics = { saveDiag.launch(controller.diagnosticsFileName()) },
             resumeFrom = controller::resumeFromOffer,
             dismissResume = controller::dismissResumeOffer,
             chat = chatModel.actions,
