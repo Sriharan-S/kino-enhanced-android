@@ -9,8 +9,11 @@ their own copy of a video, and Kino keeps play, pause and seek in step. Android 
   (`dev.jdtech.mpv:libmpv`). Android 8 (API 26) and later.
 - **Spec:** [Wiki → docs](https://github.com/Sriharan-S/kino-enhanced/wiki/docs) and the wiki's Reference pages
   (every rule, written for ports like this one) · [Protocol](https://github.com/Sriharan-S/kino-enhanced/tree/main/protocol)
-- **Status:** early. The core (protocol, clock sync, sync engine) is ported from the Windows client with its tests; the
-  lobby, the player and the screen come next. See [`CHANGELOG.md`](CHANGELOG.md).
+- **Download:** [kino.sriharan.me/download#android](https://kino.sriharan.me/download#android), or the APK for your
+  phone's processor type from [the latest release](https://github.com/Sriharan-S/kino-enhanced-android/releases/latest)
+  (arm64-v8a for almost every phone). Kino updates itself from inside the app.
+- **Status:** 0.1.0, the first release (2026-12-08): the lobby, the screen, chat, media, people and updates, tested in
+  CI and on its emulator but not yet on a phone by hand. YouTube isn't on Android yet. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Layout
 
