@@ -5,6 +5,9 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 
 ## Unreleased
 
+- **Folders and your copies:** **Add folder…** adds a folder's videos (not its subfolders), in natural order. Everyone
+  can **Match my files…** or **Match a folder…** to pair the playlist with their own copies without adding anything
+  ("Matched 2 of 3 items."). Files are read in name order, with "Reading 2 of 5: …" while they are.
 - **Add a link:** **Add a link…** in the Playlist tab, and on the video when nothing plays, takes a YouTube video or a
   direct video link (MP4, WebM…). **Add** puts it at the end; **Open now** plays it next (as on the web). YouTube videos
   get their titles; it needs the screen's "Add YouTube / links" permission.

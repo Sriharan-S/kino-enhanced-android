@@ -139,6 +139,14 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val openFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         controller.addFiles(uris)
     }
+    // Add folder… and Match a folder… (§4.2, §5.3): the system's folder picker; Match my files…: several files.
+    var folderAdds by remember { mutableStateOf(true) }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        if (tree != null) controller.offerFolder(tree, folderAdds)
+    }
+    val matchFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        controller.matchFiles(uris)
+    }
     val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         val target = pickingFor
         pickingFor = null
@@ -258,6 +266,9 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             seekTo = controller::seekTo,
             seekBy = controller::seekBy,
             openFiles = { openFiles.launch(MEDIA_TYPES) },
+            addFolder = { folderAdds = true; pickFolder.launch(null) },
+            matchFiles = { matchFiles.launch(MEDIA_TYPES) },
+            matchFolder = { folderAdds = false; pickFolder.launch(null) },
             pickFor = { target -> pickingFor = target; pickOne.launch(MEDIA_TYPES) },
             playItem = { target -> if (s.can(Permissions.PLAYBACK_SKIP)) scope.launch { runCatching { s.playItem(target.id) } } },
             sendChat = chatModel::send,

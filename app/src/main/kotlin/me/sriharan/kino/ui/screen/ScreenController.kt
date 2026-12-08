@@ -20,6 +20,7 @@ import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
+import me.sriharan.kino.core.media.FolderMedia
 import me.sriharan.kino.core.media.LinkItems
 import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.MatchKind
@@ -34,6 +35,7 @@ import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.core.sync.PlaybackSwitch
 import me.sriharan.kino.core.sync.SyncSettings
 import me.sriharan.kino.data.MediaPrefs
+import me.sriharan.kino.player.FolderFiles
 import me.sriharan.kino.player.MediaProbe
 import me.sriharan.kino.player.MpvPlayer
 import me.sriharan.kino.player.PlaybackService
@@ -334,30 +336,80 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     fun seekBy(delta: Double) = seekTo((playback.position ?: 0.0) + delta)
 
-    /** Open files…: adds them to the playlist (as Windows); with no item playing, the first one plays. */
-    fun addFiles(uris: List<Uri>) {
-        val s = _session.value ?: return
-        if (uris.isEmpty()) return
+    /** Open files…: adds them to the playlist (as Windows). Without `playlist.add` they are only matched. */
+    fun addFiles(uris: List<Uri>) = offer(uris, add = true)
+
+    /** Match my files…: these files become candidates for the playlist's items; nothing is added (§5.3). */
+    fun matchFiles(uris: List<Uri>) = offer(uris, add = false)
+
+    /** Add folder… (add) or Match a folder… (match only): the folder's top-level media files, in natural order (§4.2). */
+    fun offerFolder(tree: Uri, add: Boolean) {
         viewModelScope.launch {
-            _notice.value = if (uris.size == 1) "Reading the file…" else "Reading ${uris.size} files…"
-            val files = uris.map { MediaProbe.probe(app, it) }
-            _candidates.value = (_candidates.value + files).distinctBy { it.path }
-            if (!s.can(Permissions.PLAYLIST_ADD)) {
-                _notice.value = "Matched ${matched(s)} of ${s.playlist.value.count { it.isLocal }} items."
+            val files = FolderFiles.list(app, tree)
+            if (files.isEmpty()) {
+                showNotice(FolderMedia.EMPTY_FOLDER)
                 return@launch
             }
-            val already = MediaMatch.alreadyOnPlaylist(s.playlist.value, _mapping.value)
-            val fresh = files.filter { it.path !in already }
-            try {
-                s.addToPlaylist(fresh.map { ScreenSession.NewItem("local", it.name, it.duration) })
-                val skipped = files.size - fresh.size
-                _notice.value = when {
-                    fresh.isEmpty() -> "Already on the playlist."
-                    skipped > 0 -> "Added ${fresh.size}; $skipped already on the playlist."
-                    else -> null
-                }
-            } catch (e: Exception) {
-                _notice.value = friendlyError(e)
+            offerNow(files.map { it.ref }, add, names = files.map { it.name })
+        }
+    }
+
+    private fun offer(uris: List<Uri>, add: Boolean) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch { offerNow(uris, add) }
+    }
+
+    /**
+     * Windows' `OfferFilesAsync` (§4.1): read each file's length (a file read before in this screen is reused), keep
+     * them all as candidates, then (adding, with `playlist.add`) add those not already on the playlist by the same
+     * name, in chunks of 100; otherwise say how many items now have a file here.
+     */
+    private suspend fun offerNow(uris: List<Uri>, add: Boolean, names: List<String>? = null) {
+        val s = _session.value ?: return
+        val known = _candidates.value.associateBy { it.path }
+        val named = uris.mapIndexed { i, u -> u to (names?.getOrNull(i) ?: MediaProbe.displayName(app, u) ?: u.lastPathSegment ?: "") }
+            .sortedWith { x, y -> MediaMatch.naturalCompare(x.second, y.second) }
+        val files = named.mapIndexed { i, (u, name) ->
+            known[u.toString()] ?: run {
+                _notice.value = FolderMedia.reading(i + 1, named.size, name)
+                MediaProbe.probe(app, u)
+            }
+        }
+        _notice.value = null
+        if (_session.value !== s) return // left or switched screens meanwhile
+        _candidates.value = (_candidates.value + files).distinctBy { it.path }
+        val items = s.playlist.value
+        val mapping = MediaMatch.autoMap(items, _candidates.value, _manual.value.filterKeys { id -> items.any { it.id == id } })
+        _mapping.value = mapping
+        if (!add || !s.can(Permissions.PLAYLIST_ADD)) {
+            showNotice(FolderMedia.matched(items.count { it.isLocal && it.id in mapping }, items.count { it.isLocal }), clearAfterMs = 6000)
+            return
+        }
+        val already = MediaMatch.alreadyOnPlaylist(items, mapping)
+        val fresh = files.filter { it.path !in already }
+        try {
+            for (chunk in fresh.chunked(100)) s.addToPlaylist(chunk.map { ScreenSession.NewItem("local", it.name, it.duration) })
+            val skipped = files.size - fresh.size
+            _notice.value = when {
+                fresh.isEmpty() -> "Already on the playlist."
+                skipped > 0 -> "Added ${fresh.size}; $skipped already on the playlist."
+                else -> null
+            }
+        } catch (e: Exception) {
+            _notice.value = friendlyError(e)
+        }
+    }
+
+    private var noticeJob: Job? = null
+
+    /** A notice that clears itself after [clearAfterMs] if nothing replaced it (the web's 6 s for matching). */
+    private fun showNotice(text: String, clearAfterMs: Long? = null) {
+        _notice.value = text
+        noticeJob?.cancel()
+        if (clearAfterMs != null) {
+            noticeJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(clearAfterMs)
+                if (_notice.value == text) _notice.value = null
             }
         }
     }
@@ -406,8 +458,6 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     fun dismissNotice() {
         _notice.value = null
     }
-
-    private fun matched(s: ScreenSession) = s.playlist.value.count { it.isLocal && it.id in _mapping.value }
 
     override fun onCleared() {
         val s = _session.value

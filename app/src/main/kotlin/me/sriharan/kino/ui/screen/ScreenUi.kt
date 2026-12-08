@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -137,6 +139,11 @@ class ScreenActions(
     val toggleFullscreen: () -> Unit = {},
     /** Opens the Add a link dialog. */
     val addLink: () -> Unit = {},
+    /** Add folder… (with playlist.add): the folder's videos, not its subfolders (§4.2). */
+    val addFolder: () -> Unit = {},
+    /** Match my files… and Match a folder… (everyone): your copies, matched without adding (§5.3). */
+    val matchFiles: () -> Unit = {},
+    val matchFolder: () -> Unit = {},
     val invite: () -> Unit = {},
     val chat: ChatActions = ChatActions(),
     val media: MediaActions = MediaActions(),
@@ -417,15 +424,21 @@ private fun Notice(text: String, onDismiss: () -> Unit) {
 private fun ViewersTab(state: ScreenUiState, actions: ScreenActions) = PeopleList(state, actions)
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.canAdd || state.canAddLink) item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.canAdd) {
                     OutlinedButton(onClick = actions.openFiles) {
                         Icon(KinoIcons.file, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Open files…")
+                    }
+                    OutlinedButton(onClick = actions.addFolder) {
+                        Icon(KinoIcons.folder, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add folder…")
                     }
                 }
                 if (state.canAddLink) {
@@ -435,6 +448,18 @@ private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
                         Text("Add a link…")
                     }
                 }
+            }
+        }
+        // Your copies (the web's row, for everyone): match the playlist to files here without adding anything (§5.3).
+        if (state.playlist.any { it.isLocal }) item {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Your copies:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = actions.matchFiles) { Text("Match my files…") }
+                TextButton(onClick = actions.matchFolder) { Text("Match a folder…") }
             }
         }
         if (state.playlist.isEmpty()) item {

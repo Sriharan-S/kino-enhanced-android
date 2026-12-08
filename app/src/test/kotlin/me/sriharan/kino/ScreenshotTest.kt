@@ -137,7 +137,10 @@ class ScreenshotTest {
         screenSample.copy(item = null, playlist = emptyList(), playing = false, position = null, duration = null, canAddLink = true),
     )
 
-    /** The Playlist tab's Open files… and Add a link… (§4.4). */
+    /** A viewer who may not add still matches their own copies. */
+    @Test fun screenPlaylistMatchOnly() = screenShot("screen-playlist-match-only-dark", screenSample.copy(canAdd = false, canAddLink = false))
+
+    /** The Playlist tab with every add button (they wrap on a phone) and Your copies (§4.2, §4.4, §5.3). */
     @Test fun screenPlaylistWithLinks() = screenShot("screen-playlist-links-dark", screenSample.copy(canAddLink = true))
 
     /** The Add a link card (the dialog's body; a text field in a dialog window never lets Robolectric idle). */
