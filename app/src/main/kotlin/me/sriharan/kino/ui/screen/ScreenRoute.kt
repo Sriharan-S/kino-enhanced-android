@@ -284,6 +284,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             },
             invite = { inviting = true },
             addLink = { addingLink = true },
+            skip = controller::skip,
             saveDiagnostics = { saveDiag.launch(controller.diagnosticsFileName()) },
             resumeFrom = controller::resumeFromOffer,
             dismissResume = controller::dismissResumeOffer,

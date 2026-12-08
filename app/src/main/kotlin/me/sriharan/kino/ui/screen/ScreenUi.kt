@@ -1,5 +1,6 @@
 package me.sriharan.kino.ui.screen
 
+import android.os.SystemClock
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
@@ -66,6 +69,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.sriharan.kino.core.media.LocalFile
+import me.sriharan.kino.core.media.RelativeSeek
+import me.sriharan.kino.core.media.Shortcut
+import me.sriharan.kino.core.media.ShortcutAction
+import me.sriharan.kino.core.media.Shortcuts
 import me.sriharan.kino.core.media.ResumePositions
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
@@ -142,6 +149,8 @@ class ScreenActions(
     val toggleFullscreen: () -> Unit = {},
     /** Opens the Add a link dialog. */
     val addLink: () -> Unit = {},
+    /** N / P: next or previous item (`playback.skip`). */
+    val skip: (next: Boolean) -> Unit = {},
     /** Screen settings' Save diagnostics… (§8.2). */
     val saveDiagnostics: () -> Unit = {},
     /** The resume banner's Resume from (a seek for everyone) and ✕. */
@@ -175,9 +184,48 @@ fun ScreenUi(
     video: @Composable () -> Unit,
 ) {
     val overlays = remember { PeopleOverlays() }
+    val keySeek = remember { RelativeSeek(SystemClock::uptimeMillis) }
     CompositionLocalProvider(LocalPeopleOverlays provides overlays) {
-        ScreenBody(state, actions, initialTab, initialSheet, video)
+        Box(Modifier.fillMaxSize().playerKeys(state.fullscreen) { s, repeat -> shortcut(s, repeat, state, actions, keySeek) }) {
+            ScreenBody(state, actions, initialTab, initialSheet, video)
+        }
         PeopleOverlayHost(state, actions)
+    }
+}
+
+/** A keyboard shortcut in a screen (wiki Reference-Player-Layout §13), with the permissions the buttons have. */
+private fun shortcut(s: Shortcut, repeat: Boolean, state: ScreenUiState, actions: ScreenActions, keySeek: RelativeSeek): Boolean {
+    when (s.action) {
+        ShortcutAction.None -> Unit // a held toggle: swallowed
+        ShortcutAction.TogglePlay -> if (state.canToggle && state.item != null) actions.togglePlay()
+        ShortcutAction.Seek -> if (state.canSeek && (!repeat || keySeek.repeatAllowed())) actions.seekBy(s.seconds)
+        ShortcutAction.VolumeUp -> actions.media.setVolume(state.media.volume + Shortcuts.VOLUME_STEP)
+        ShortcutAction.VolumeDown -> actions.media.setVolume((state.media.volume - Shortcuts.VOLUME_STEP).coerceAtLeast(0.0))
+        ShortcutAction.ToggleMute -> actions.media.toggleMute()
+        ShortcutAction.ToggleFullscreen -> actions.toggleFullscreen()
+        ShortcutAction.ExitFullscreen -> if (state.fullscreen) actions.toggleFullscreen()
+        ShortcutAction.Next -> actions.skip(true)
+        ShortcutAction.Previous -> actions.skip(false)
+        ShortcutAction.Restart -> if (state.canSeek) actions.seekTo(0.0)
+    }
+    return true
+}
+
+/**
+ * Taps on the video (wiki Reference-Player-Layout §12, as a click on Windows and the web): one tap plays or pauses for
+ * everyone (with `playback.toggle`) once no second tap follows; a double tap toggles fullscreen and doesn't play or
+ * pause. Buttons and overlays over the video keep their own taps.
+ */
+@Composable
+private fun Modifier.videoTaps(state: ScreenUiState, actions: ScreenActions, onAnyTap: () -> Boolean = { true }): Modifier {
+    val current by rememberUpdatedState(state)
+    val act by rememberUpdatedState(actions)
+    val gate by rememberUpdatedState(onAnyTap)
+    return pointerInput(Unit) {
+        detectTapGestures(
+            onTap = { if (gate() && current.canToggle && current.item != null) act.togglePlay() },
+            onDoubleTap = { gate(); act.toggleFullscreen() },
+        )
     }
 }
 
@@ -198,7 +246,7 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding().imePadding()) {
             TopLine(state, actions)
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).testTag("video").videoTaps(state, actions)) {
                 video()
                 SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(8.dp))
                 VideoMessage(state, actions)
@@ -258,8 +306,12 @@ private fun FullscreenUi(
     val barDp = with(LocalDensity.current) { barHeight.toDp() }
     val chatInset by animateDpAsState(if (shown) barDp else 0.dp, tween(200), label = "chatInset")
     Box(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
-            detectTapGestures { shown = true; lastInput = System.nanoTime() }
+        // While the bars are hidden a tap only brings them back (the web); while they show it plays or pauses.
+        Modifier.fillMaxSize().background(Color.Black).videoTaps(state, actions) {
+            val wasShown = shown
+            shown = true
+            lastInput = System.nanoTime()
+            wasShown
         },
     ) {
         video()

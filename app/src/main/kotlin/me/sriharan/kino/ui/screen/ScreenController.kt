@@ -25,6 +25,7 @@ import me.sriharan.kino.core.SessionEvent
 import me.sriharan.kino.core.media.FolderMedia
 import me.sriharan.kino.core.media.LinkItems
 import me.sriharan.kino.core.media.PlayerPrefs
+import me.sriharan.kino.core.media.RelativeSeek
 import me.sriharan.kino.core.media.ResumePositions
 import me.sriharan.kino.core.media.Solo
 import me.sriharan.kino.core.media.LocalFile
@@ -525,10 +526,21 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     fun seekTo(seconds: Double) {
         val s = _session.value ?: return
+        relativeSeek.absolute(max(0.0, seconds))
         viewModelScope.launch { runCatching { s.seek(max(0.0, seconds)) } }
     }
 
-    fun seekBy(delta: Double) = seekTo((playback.position ?: 0.0) + delta)
+    /** Relative seeks (keys and the ±10 s buttons) build on the last one for 2 s (§13): the anchor comes a moment later. */
+    private val relativeSeek = RelativeSeek(SystemClock::uptimeMillis)
+
+    fun seekBy(delta: Double) = seekTo(relativeSeek.target(playback.position ?: 0.0, delta, playback.mediaDuration))
+
+    /** N / P (and the media notification): the next or previous item, with `playback.skip`. */
+    fun skip(next: Boolean) {
+        val s = _session.value ?: return
+        if (!s.can(Permissions.PLAYBACK_SKIP)) return
+        viewModelScope.launch { runCatching { s.skip(next) } }
+    }
 
     /** Open files…: adds them to the playlist (as Windows). Without `playlist.add` they are only matched. */
     fun addFiles(uris: List<Uri>) = offer(uris, add = true)

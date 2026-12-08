@@ -45,7 +45,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import me.sriharan.kino.core.media.ShortcutAction
+import me.sriharan.kino.core.media.Shortcuts
 import me.sriharan.kino.core.media.Solo
+import me.sriharan.kino.ui.screen.playerKeys
 import me.sriharan.kino.ui.KinoIcons
 import me.sriharan.kino.ui.screen.ScreenController
 import me.sriharan.kino.ui.screen.VideoSurface
@@ -69,6 +74,8 @@ class SoloActions(
     val startOver: () -> Unit = {},
     val lobby: () -> Unit = {},
     val openAnother: () -> Unit = {},
+    val volumeBy: (Double) -> Unit = {},
+    val toggleMute: () -> Unit = {},
 )
 
 /** Collects the player into [SoloUiState]; Back shows the lobby (it pauses, as the web). */
@@ -96,6 +103,8 @@ fun SoloRoute(controller: ScreenController, openAnother: () -> Unit) {
             startOver = controller::soloStartOver,
             lobby = controller::showLobbyFromSolo,
             openAnother = openAnother,
+            volumeBy = { d -> controller.media.setVolume((controller.media.ui.value.volume + d).coerceAtLeast(0.0)) },
+            toggleMute = controller.media::toggleMute,
         ),
     ) { VideoSurface(controller.player, Modifier) }
 }
@@ -103,7 +112,20 @@ fun SoloRoute(controller: ScreenController, openAnother: () -> Unit) {
 /** The video with a top bar (the title, Open a file, Lobby) and the seek row and buttons; no side panel. */
 @Composable
 fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    // Alone every shortcut acts on this player, no permission needed; N and P do nothing (§13).
+    val keys = Modifier.playerKeys(fullscreen = false) { s, _ ->
+        when (s.action) {
+            ShortcutAction.TogglePlay -> actions.toggle()
+            ShortcutAction.Seek -> actions.seekBy(s.seconds)
+            ShortcutAction.Restart -> actions.seekTo(0.0)
+            ShortcutAction.VolumeUp -> actions.volumeBy(Shortcuts.VOLUME_STEP)
+            ShortcutAction.VolumeDown -> actions.volumeBy(-Shortcuts.VOLUME_STEP)
+            ShortcutAction.ToggleMute -> actions.toggleMute()
+            else -> Unit
+        }
+        true
+    }
+    Surface(Modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding()) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = actions.lobby) { Icon(KinoIcons.leave, "Lobby") }
@@ -114,7 +136,7 @@ fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -
                 TextButton(onClick = actions.openAnother) { Text("Open a file") }
             }
             val videoBox = if (state.landscape) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-            Box(videoBox.background(Color.Black)) {
+            Box(videoBox.background(Color.Black).pointerInput(Unit) { detectTapGestures(onTap = { actions.toggle() }) }) {
                 video()
                 state.error?.let { e ->
                     Column(
