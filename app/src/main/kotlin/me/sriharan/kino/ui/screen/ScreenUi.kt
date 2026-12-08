@@ -67,7 +67,11 @@ import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
 import me.sriharan.kino.core.protocol.ChatMessage
+import me.sriharan.kino.core.protocol.CoHostInfo
 import me.sriharan.kino.core.protocol.Item
+import me.sriharan.kino.core.protocol.ReadyCheck
+import me.sriharan.kino.core.protocol.Role
+import me.sriharan.kino.core.protocol.ScreenInfo
 import me.sriharan.kino.core.protocol.ViewerInfo
 import me.sriharan.kino.core.sync.SyncZone
 import me.sriharan.kino.ui.KinoIcons
@@ -105,6 +109,17 @@ data class ScreenUiState(
     val chatUi: ChatUiState = ChatUiState(),
     /** Subtitles, audio track, picture and sound, and the sync details (MediaUi.kt). */
     val media: MediaUiState = MediaUiState(),
+    // People, roles and screen settings (PeopleUi.kt, RolesUi.kt, SettingsUi.kt, Banners.kt).
+    val roles: List<Role> = emptyList(),
+    val coHosts: List<CoHostInfo> = emptyList(),
+    val screen: ScreenInfo? = null,
+    val ready: ReadyCheck? = null,
+    /** Names the screen waits for ("wait for everyone"), or null. */
+    val hold: List<String>? = null,
+    /** The theatre's clock now (ms), for the ready check's countdown. */
+    val theatreNowMs: Double = 0.0,
+    /** A refused people or settings action's reason, until dismissed. */
+    val actionError: String? = null,
 )
 
 class ScreenActions(
@@ -121,6 +136,7 @@ class ScreenActions(
     val invite: () -> Unit = {},
     val chat: ChatActions = ChatActions(),
     val media: MediaActions = MediaActions(),
+    val people: PeopleActions = PeopleActions(),
 )
 
 /** hh:mm:ss, as every Kino client shows times (C-12.12). */
@@ -139,6 +155,15 @@ fun ScreenUi(
     initialSheet: MediaSheet? = null,
     video: @Composable () -> Unit,
 ) {
+    val overlays = remember { PeopleOverlays() }
+    CompositionLocalProvider(LocalPeopleOverlays provides overlays) {
+        ScreenBody(state, actions, initialTab, initialSheet, video)
+        PeopleOverlayHost(state, actions)
+    }
+}
+
+@Composable
+private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab: Int, initialSheet: MediaSheet?, video: @Composable () -> Unit) {
     var sheet by rememberSaveable { mutableStateOf(initialSheet) }
     MediaSheetHost(sheet, { sheet = null }, state.media, actions.media)
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
@@ -159,9 +184,11 @@ fun ScreenUi(
                 SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(8.dp))
                 VideoMessage(state, actions)
                 ChatOverlay(state.chatUi, actions.chat, openChat)
+                PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
             }
             Controls(state, actions) { sheet = it }
             state.notice?.let { Notice(it, actions.dismissNotice) }
+            state.actionError?.let { ActionErrorNotice(it, actions.people.dismissError) }
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
                 Tab(tab == 1, { tab = 1 }, text = { Text("Playlist ${state.playlist.size}") })
@@ -220,6 +247,7 @@ private fun FullscreenUi(
         SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(start = 16.dp, top = if (shown) 72.dp else 16.dp))
         VideoMessage(state, actions)
         ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset)
+        PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 72.dp))
         if (alpha > 0f) {
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
@@ -236,7 +264,8 @@ private val Scrim = Color(0x99000000)
 
 @Composable
 private fun TopLine(state: ScreenUiState, actions: ScreenActions) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val overlays = LocalPeopleOverlays.current
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = actions.leave) { Icon(KinoIcons.leave, "Leave") }
         Column(Modifier.weight(1f)) {
             Text(state.item?.name ?: state.screenName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -265,6 +294,8 @@ private fun TopLine(state: ScreenUiState, actions: ScreenActions) {
                 Text(state.pingMs?.let { "${it.roundToInt()} ms" } ?: "– ms", style = MaterialTheme.typography.labelLarge)
             }
         }
+        // Screen settings, shown to everyone (read-only without permission), as on the web.
+        IconButton(onClick = { overlays.open = PeopleOverlay.Settings }) { Icon(KinoIcons.settings, "Screen settings") }
     }
 }
 
@@ -366,50 +397,9 @@ private fun Notice(text: String, onDismiss: () -> Unit) {
     }
 }
 
+/** The Viewers tab: [PeopleList] (PeopleUi.kt). */
 @Composable
-private fun ViewersTab(state: ScreenUiState, actions: ScreenActions) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            OutlinedButton(onClick = actions.invite) {
-                Icon(KinoIcons.invite, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Invite…")
-            }
-        }
-        items(state.viewers, key = { it.id }) { v ->
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(v.name, style = MaterialTheme.typography.titleSmall)
-                        if (v.id == state.selfId) Tag("you")
-                        when {
-                            v.isHost -> Tag("host")
-                            v.actingHost -> Tag("acting host")
-                            v.coHost != null -> Tag("co-host #${v.coHost}")
-                        }
-                        state.chatUi.quiet[v.id]?.let { Tag(quietBadge(it)) }
-                    }
-                    val status = when {
-                        !v.connected -> "away"
-                        v.status == "sync" -> "in sync"
-                        v.status == "nofile" -> "no file"
-                        else -> v.status
-                    }
-                    Text(listOfNotNull(status, v.rtt?.let { "${it.roundToInt()} ms" }, v.device).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Tag(text: String) {
-    Spacer(Modifier.width(8.dp))
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) {
-        Text(text, Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall)
-    }
-}
+private fun ViewersTab(state: ScreenUiState, actions: ScreenActions) = PeopleList(state, actions)
 
 @Composable
 private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
@@ -443,6 +433,7 @@ private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
                     if (item.isLocal) {
                         TextButton(onClick = { actions.pickFor(item) }) { Text(if (item.id in state.mapping) "Change" else "Choose…") }
                     }
+                    PlaylistItemMenuButton(state, item, actions)
                 }
             }
         }

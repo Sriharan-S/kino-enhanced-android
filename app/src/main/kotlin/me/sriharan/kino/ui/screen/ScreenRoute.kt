@@ -89,6 +89,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) controller.media.loadSubtitle(uri)
     }
+    val people = rememberPeople(s)
 
     var pickingFor by remember { mutableStateOf<Item?>(null) }
     val openFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -186,6 +187,13 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         isPrivate = screen?.isPrivate == true,
         chatUi = chatUi.copy(is24Hour = DateFormat.is24HourFormat(context)),
         media = media.copy(isHost = self?.isHost == true, drift = status.drift, rate = status.rate),
+        roles = people.roles,
+        coHosts = people.coHosts,
+        screen = screen,
+        ready = people.ready,
+        hold = people.hold,
+        theatreNowMs = people.theatreNowMs,
+        actionError = people.error,
     )
     val m = controller.media
     ScreenUi(
@@ -223,6 +231,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 toggleMute = m::toggleMute,
                 answerBoost = m::answerBoost,
             ),
+            people = people.actions,
         ),
         video = { VideoSurface(controller.player, Modifier) },
     )

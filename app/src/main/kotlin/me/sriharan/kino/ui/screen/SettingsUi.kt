@@ -1,0 +1,174 @@
+package me.sriharan.kino.ui.screen
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import me.sriharan.kino.core.people.People
+import me.sriharan.kino.core.people.People.SettingsDraft
+import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.ui.KinoIcons
+
+@Composable
+fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit) {
+    PeoplePage(onDismiss = onClose) { SettingsContent(state, p, onClose) }
+}
+
+/**
+ * Screen settings (wiki Reference-Lobby-and-Screens §13.3, as the web): everyone sees them; changing them needs
+ * `screen.settings`, a new code `screen.invite`, closing the screen being the host (not the acting host).
+ */
+@Composable
+fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit) {
+    val screen = state.screen ?: return PageScaffold("Screen settings", onClose) { Hint("Connecting…") }
+    val canEdit = state.can(Permissions.SCREEN_SETTINGS)
+    var draft by remember { mutableStateOf(SettingsDraft.of(screen)) }
+    var dirty by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) } // text, is an error
+    var confirmCode by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+
+    // New settings arrived (ours after Save, or someone else's): follow them unless there are unsaved edits.
+    LaunchedEffect(screen) { if (!dirty) draft = SettingsDraft.of(screen) }
+
+    fun edit(d: SettingsDraft) {
+        draft = d
+        dirty = true
+        message = null
+    }
+
+    val save = {
+        when (val r = People.settingsChange(screen, draft)) {
+            is People.SettingsResult.Invalid -> message = r.message to true
+            is People.SettingsResult.Ok -> if (r.change.isEmpty) {
+                message = "Nothing changed." to false
+            } else {
+                p.saveSettings(r.change)
+                dirty = false
+                draft = draft.copy(password = "")
+                message = "Saved." to false
+            }
+        }
+    }
+
+    PageScaffold(
+        "Screen settings", onClose, closeLabel = if (canEdit && dirty) "Cancel" else "Done",
+        action = if (canEdit) ({ TextButton(onClick = save, enabled = dirty) { Text("Save") } }) else null,
+    ) {
+        if (!canEdit) Hint("Only the host or someone with permission can change these.")
+        OutlinedTextField(
+            value = draft.name, onValueChange = { edit(draft.copy(name = it.take(64))) }, label = { Text("Name") },
+            singleLine = true, enabled = canEdit, modifier = Modifier.fillMaxWidth(),
+        )
+        SwitchRow("Private (needs a password)", draft.isPrivate, canEdit) { edit(draft.copy(isPrivate = it)) }
+        if (draft.isPrivate) {
+            OutlinedTextField(
+                value = draft.password, onValueChange = { edit(draft.copy(password = it.take(128))) },
+                label = { Text(if (screen.isPrivate) "New password (leave empty to keep the current one)" else "Password") },
+                singleLine = true, enabled = canEdit, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+            )
+            SwitchRow("Hide from the lobby (join by code or link only)", draft.hidden, canEdit) { edit(draft.copy(hidden = it)) }
+        }
+        OutlinedTextField(
+            value = draft.maxViewers, onValueChange = { edit(draft.copy(maxViewers = it.filter(Char::isDigit).take(2))) },
+            label = { Text("Max viewers (2 to 25; nobody already in is removed)") }, singleLine = true, enabled = canEdit,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+        )
+        SwitchRow("Show everyone's device type", draft.showDevices, canEdit) { edit(draft.copy(showDevices = it)) }
+        SwitchRow("Play the next item when one ends", draft.autoAdvance, canEdit) { edit(draft.copy(autoAdvance = it)) }
+        Text("When someone is buffering", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+        RadioRow("Keep playing (they catch up)", !draft.waitForEveryone, canEdit) { edit(draft.copy(waitForEveryone = false)) }
+        RadioRow("Wait for everyone", draft.waitForEveryone, canEdit) { edit(draft.copy(waitForEveryone = true)) }
+        message?.let { (text, bad) ->
+            if (bad) ErrorLine(text) else Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        ErrorLine(state.actionError)
+
+        GroupHeading("Screen code")
+        Text(screen.code, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
+        if (state.can(Permissions.SCREEN_INVITE)) {
+            OutlinedButton(onClick = { confirmCode = true }) {
+                Icon(KinoIcons.refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("New code…")
+            }
+        }
+        if (state.self?.isHost == true) {
+            GroupHeading("Close the screen")
+            val error = MaterialTheme.colorScheme.error
+            OutlinedButton(
+                onClick = { confirmClose = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
+                border = BorderStroke(1.dp, error),
+            ) { Text("Close screen…") }
+        }
+    }
+    if (confirmCode) {
+        ConfirmDialog(
+            title = "New code", text = "Make a new code? The old code and links stop working.", confirm = "New code", cancel = "Keep",
+            onConfirm = { p.regenerateCode(); confirmCode = false }, onDismiss = { confirmCode = false },
+        )
+    }
+    if (confirmClose) {
+        ConfirmDialog(
+            title = "Close screen", text = "Close the screen for everyone?", confirm = "Close it", cancel = "Keep it",
+            onConfirm = { p.closeScreen(); confirmClose = false }, onDismiss = { confirmClose = false },
+        )
+    }
+}
+
+@Composable
+fun SwitchRow(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f).padding(end = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Column { Text(label, style = MaterialTheme.typography.bodyLarge) }
+    }
+}

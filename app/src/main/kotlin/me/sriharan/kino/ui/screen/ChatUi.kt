@@ -104,8 +104,8 @@ fun ChatTabLabel(unread: Int) {
  * the other; choosing it again undoes it.
  */
 @Composable
-fun QuietMenuItems(name: String, quiet: String?, onSet: (String?) -> Unit) {
-    DropdownMenuItem(text = { Text(name, style = MaterialTheme.typography.titleSmall) }, onClick = {}, enabled = false)
+fun QuietMenuItems(name: String, quiet: String?, showName: Boolean = true, onSet: (String?) -> Unit) {
+    if (showName) DropdownMenuItem(text = { Text(name, style = MaterialTheme.typography.titleSmall) }, onClick = {}, enabled = false)
     QuietToggle("Mute chat pop-ups (only for you)", quiet == ChatRules.MUTE) { onSet(if (quiet == ChatRules.MUTE) null else ChatRules.MUTE) }
     QuietToggle("Hide their chat (only for you)", quiet == ChatRules.HIDE) { onSet(if (quiet == ChatRules.HIDE) null else ChatRules.HIDE) }
 }
