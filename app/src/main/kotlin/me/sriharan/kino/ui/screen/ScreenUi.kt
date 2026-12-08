@@ -385,6 +385,7 @@ private fun bandColour(ms: Double?): Color {
 
 /** What the video area says (wiki Reference-Playlist-and-Media §9.2). */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
     val item = state.item
     var second: Pair<String, () -> Unit>? = null
@@ -413,7 +414,8 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
     ) {
         title?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center) }
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE6E1E9), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The two buttons wrap on a narrow video (a small phone in portrait), so neither is squeezed out.
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             button?.let { (label, onClick) -> Button(onClick = onClick) { Text(label) } }
             second?.let { (label, onClick) -> OutlinedButton(onClick = onClick) { Text(label) } }
         }
