@@ -130,7 +130,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val position = if (youTube) ytPosition else mpvPosition
     val duration = if (youTube) ytDuration else mpvDuration
     val error = if (youTube) ytError else mpvError
-    val notice by controller.notice.collectAsStateWithLifecycle()
+    val notices by controller.notices.collectAsStateWithLifecycle()
+    val progress by controller.progress.collectAsStateWithLifecycle()
     val resumeOffer by controller.resumeOffer.collectAsStateWithLifecycle()
     val media by controller.media.ui.collectAsStateWithLifecycle()
     // Any file: subtitle files rarely have a MIME type the picker knows; the extension is checked after (§1.2).
@@ -252,7 +253,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         resumeOffer = resumeOffer,
         canChat = s.can(Permissions.CHAT_SEND) && self?.muted != true,
         error = error,
-        notice = notice,
+        notices = notices,
+        progress = progress,
         fullscreen = fullscreen,
         isPrivate = screen?.isPrivate == true,
         chatUi = chatUi.copy(is24Hour = DateFormat.is24HourFormat(context)),

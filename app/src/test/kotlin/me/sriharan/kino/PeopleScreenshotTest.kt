@@ -65,7 +65,7 @@ class PeopleScreenshotTest {
         item = ep1, playlist = listOf(ep1, ep2, ep3), mapping = emptyMap(),
         viewers = viewers, selfId = "v1", chat = emptyList(),
         position = 754.0, duration = 1425.0, playing = true, zone = SyncZone.InSync, pingMs = 42.0, reconnecting = false,
-        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null, notice = null,
+        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null,
         roles = roles, coHosts = listOf(CoHostInfo("v3", "Lee"), CoHostInfo("v9", "Ravi")), screen = screen,
     )
 

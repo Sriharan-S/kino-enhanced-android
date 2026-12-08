@@ -83,7 +83,7 @@ class ChatScreenshotTest {
         ),
         selfId = "v2", chat = messages,
         position = 754.0, duration = 1425.2, playing = true, zone = SyncZone.InSync, pingMs = 61.0, reconnecting = false,
-        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null, notice = null,
+        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null,
     )
 
     private fun actions(chat: ChatActions = ChatActions(), toggleFullscreen: () -> Unit = {}) = ScreenActions(

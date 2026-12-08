@@ -46,7 +46,7 @@ class PlayerInputTest {
         screenName = "Movie night", theatreName = "Aurora", code = "7K3QXM", item = item, playlist = listOf(item),
         mapping = emptyMap(), viewers = emptyList(), selfId = null, chat = emptyList(), position = 100.0, duration = 1425.0,
         playing = true, zone = SyncZone.InSync, pingMs = 40.0, reconnecting = false, canToggle = canToggle, canSeek = canSeek,
-        canAdd = false, canChat = false, error = null, notice = null, media = MediaUiState(available = true, volume = 80.0),
+        canAdd = false, canChat = false, error = null, media = MediaUiState(available = true, volume = 80.0),
     )
 
     private fun show(s: ScreenUiState = state()) {

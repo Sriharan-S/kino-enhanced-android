@@ -138,7 +138,7 @@ class MediaScreenshotTest {
         viewers = listOf(ViewerInfo("v1", "Asha", "windows", isHost = true, rtt = 42.0), ViewerInfo("v2", "Sam", "android", rtt = 61.0)),
         selfId = "v2", chat = emptyList(),
         position = 754.0, duration = 1425.2, playing = true, zone = SyncZone.InSync, pingMs = 61.0, reconnecting = false,
-        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null, notice = null,
+        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null,
         media = media.copy(showSyncDetails = true),
     )
 

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.Diag
 import me.sriharan.kino.core.DiagReport
+import me.sriharan.kino.core.NoticeStack
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
@@ -105,8 +106,19 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     val mapping: StateFlow<Map<String, LocalFile>> = _mapping.asStateFlow()
 
     /** A short notice under the video (adding files, matching). */
-    private val _notice = MutableStateFlow<String?>(null)
-    val notice: StateFlow<String?> = _notice.asStateFlow()
+    private val _progress = MutableStateFlow<String?>(null)
+
+    /** What is being done right now ("Reading 2 of 5: …", "Looking up the YouTube video…"); not a notice. */
+    val progress: StateFlow<String?> = _progress.asStateFlow()
+
+    /**
+     * Notices (C-19.4, Windows' toasts): timed ones go after 6 s, sticky ones (a codec, a file) stay until dismissed
+     * or another item; at most 3. Theatre rejections in the screen show here too.
+     */
+    private val noticeStack = NoticeStack(SystemClock::uptimeMillis)
+    private val _notices = MutableStateFlow<List<NoticeStack.Notice>>(emptyList())
+    val notices: StateFlow<List<NoticeStack.Notice>> = _notices.asStateFlow()
+    private var expiry: Job? = null
 
     private var attached: Job? = null
     private var loading: Pair<String, String>? = null // item id, source
@@ -337,7 +349,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _beside.value = emptyList()
         _manual.value = emptyMap() // item ids are per screen
         _mapping.value = emptyMap()
-        _notice.value = null
+        _progress.value = null
+        noticeStack.clear()
+        publishNotices()
         _resumeOffer.value = null
         resumeDismissed.clear()
         if (sendReason && reason != null) _ended.tryEmit(reason)
@@ -374,7 +388,14 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 }.collect { media.setBeside(it) }
             }
             // A codec this device can't decode (C-15.2): named in a notice that stays until OK or another item.
-            launch { player.problemFlow.collect { p -> if (p != null) showNotice(p) } }
+            launch { player.problemFlow.collect { p -> if (p != null) showNotice(p, sticky = true) } }
+            // A theatre refusal (a missing permission, a rate limit…) as a timed notice; the end of the session (closed,
+            // kicked, banned…) goes to the lobby instead.
+            launch {
+                s.events.collect { e ->
+                    if (e is SessionEvent.Error && e.error.code !in SESSION_ENDING) showNotice(me.sriharan.kino.ui.sentence(e.error.message))
+                }
+            }
             // YouTube (§14): the requested video is ready, reached its end or can't play here.
             launch { youtube.readyFlow.collect { onYouTubeReady(s, it) } }
             launch { youtube.endedFlow.collect { onYouTubeEnded(s, it) } }
@@ -412,6 +433,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     private fun ensureLoaded(s: ScreenSession, item: Item?, map: Map<String, LocalFile>) {
         if (item?.id != lastItemId) {
             lastItemId = item?.id
+            // Another item: the last one's errors no longer apply (Windows clears its sticky toasts).
+            noticeStack.clearSticky()
+            publishNotices()
             ytEndedFor = null // the theatre forgets who ended whenever the current item changes
         }
         if (item == null) {
@@ -581,7 +605,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         if (uris.isEmpty()) return
         viewModelScope.launch {
             val media = withoutSubtitles(uris)
-            if (media.isNotEmpty()) offerNow(media, add) else showNotice(FolderMedia.SUBTITLES_KEPT, clearAfterMs = 6000)
+            if (media.isNotEmpty()) offerNow(media, add) else showNotice(FolderMedia.SUBTITLES_KEPT)
         }
     }
 
@@ -609,18 +633,18 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             .sortedWith { x, y -> MediaMatch.naturalCompare(x.second, y.second) }
         val files = named.mapIndexed { i, (u, name) ->
             known[u.toString()] ?: run {
-                _notice.value = FolderMedia.reading(i + 1, named.size, name)
+                _progress.value = FolderMedia.reading(i + 1, named.size, name)
                 MediaProbe.probe(app, u)
             }
         }
-        _notice.value = null
+        _progress.value = null
         if (_session.value !== s) return // left or switched screens meanwhile
         _candidates.value = (_candidates.value + files).distinctBy { it.path }
         val items = s.playlist.value
         val mapping = MediaMatch.autoMap(items, _candidates.value, _manual.value.filterKeys { id -> items.any { it.id == id } })
         _mapping.value = mapping
         if (!add || !s.can(Permissions.PLAYLIST_ADD)) {
-            showNotice(FolderMedia.matched(items.count { it.isLocal && it.id in mapping }, items.count { it.isLocal }), clearAfterMs = 6000)
+            showNotice(FolderMedia.matched(items.count { it.isLocal && it.id in mapping }, items.count { it.isLocal }))
             return
         }
         val already = MediaMatch.alreadyOnPlaylist(items, mapping)
@@ -639,27 +663,30 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             }
             for (chunk in fresh.chunked(100)) s.addToPlaylist(chunk.map { ScreenSession.NewItem("local", it.name, it.duration) })
             val skipped = files.size - fresh.size
-            _notice.value = when {
-                fresh.isEmpty() -> "Already on the playlist."
-                skipped > 0 -> "Added ${fresh.size}; $skipped already on the playlist."
-                else -> null
+            when {
+                fresh.isEmpty() -> showNotice("Already on the playlist.")
+                skipped > 0 -> showNotice("Added ${fresh.size}; $skipped already on the playlist.")
             }
         } catch (e: Exception) {
-            _notice.value = friendlyError(e)
+            showNotice(friendlyError(e))
         }
     }
 
-    private var noticeJob: Job? = null
+    /** A notice (C-19.4): timed (6 s) unless [sticky]; the same text again restarts it. */
+    private fun showNotice(text: String, sticky: Boolean = false) {
+        noticeStack.show(text, sticky)
+        publishNotices()
+    }
 
-    /** A notice that clears itself after [clearAfterMs] if nothing replaced it (the web's 6 s for matching). */
-    private fun showNotice(text: String, clearAfterMs: Long? = null) {
-        _notice.value = text
-        noticeJob?.cancel()
-        if (clearAfterMs != null) {
-            noticeJob = viewModelScope.launch {
-                kotlinx.coroutines.delay(clearAfterMs)
-                if (_notice.value == text) _notice.value = null
-            }
+    /** Publishes the stack and wakes up when the next timed notice is due. */
+    private fun publishNotices() {
+        _notices.value = noticeStack.items
+        expiry?.cancel()
+        val due = noticeStack.nextExpiry() ?: return
+        expiry = viewModelScope.launch {
+            kotlinx.coroutines.delay((due - SystemClock.uptimeMillis()).coerceAtLeast(0))
+            noticeStack.expire()
+            publishNotices()
         }
     }
 
@@ -677,9 +704,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 val id = YouTube.videoId(t)
                 val playNow = openNow || s.currentItem.value == null
                 if (id != null) {
-                    _notice.value = "Looking up the YouTube video…"
-                    val name = YouTube.title(app.http, id)
-                    _notice.value = null
+                    _progress.value = "Looking up the YouTube video…"
+                    val name = try { YouTube.title(app.http, id) } finally { _progress.value = null }
                     if (playNow) s.loadYouTube(YouTube.watchUrl(id), name)
                     else s.addToPlaylist(listOf(ScreenSession.NewItem.youTube(id, name)))
                 } else {
@@ -687,7 +713,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     if (playNow) s.loadUrl(t, name, null) else s.addToPlaylist(listOf(ScreenSession.NewItem.link(t, name)))
                 }
             } catch (e: Exception) {
-                _notice.value = friendlyError(e)
+                showNotice(friendlyError(e))
             }
         }
     }
@@ -717,7 +743,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             val count = Diag.count
             val text = Diag.text(header)
             val name = MediaProbe.displayName(app, uri) ?: "the file"
-            _notice.value = try {
+            val result = try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("no output")
                 }
@@ -725,6 +751,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             } catch (e: Exception) {
                 "Couldn't save the diagnostics (${e.message ?: e.javaClass.simpleName})."
             }
+            showNotice(result)
         }
     }
 
@@ -734,14 +761,20 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             val file = MediaProbe.probe(app, uri)
             _candidates.value = (_candidates.value + file).distinctBy { it.path }
             _manual.value = _manual.value + (item.id to file)
-            _notice.value = if (MediaMatch.compare(item, file) == MatchKind.MISMATCH) {
-                "⚠ ${file.name} isn't the same length as the host's file. It will play anyway, but may drift out of step."
-            } else null
+            if (MediaMatch.compare(item, file) == MatchKind.MISMATCH) {
+                showNotice("⚠ ${file.name} isn't the same length as the host's file. It will play anyway, but may drift out of step.", sticky = true)
+            }
         }
     }
 
-    fun dismissNotice() {
-        _notice.value = null
+    fun dismissNotice(id: Long) {
+        noticeStack.dismiss(id)
+        publishNotices()
+    }
+
+    private companion object {
+        /** Errors that end the session (shown in the lobby, not as a notice). */
+        val SESSION_ENDING = setOf("closed", "kicked", "banned", "full", "wrong_password", "update_required")
     }
 
     override fun onCleared() {

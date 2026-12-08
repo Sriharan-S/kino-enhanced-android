@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -78,7 +79,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.key
+import me.sriharan.kino.core.NoticeStack
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -128,7 +135,10 @@ data class ScreenUiState(
     val canAdd: Boolean,
     val canChat: Boolean,
     val error: String?,
-    val notice: String?,
+    /** Notices (C-19.4): at most 3, timed ones go by themselves, sticky ones have Dismiss. */
+    val notices: List<NoticeStack.Notice> = emptyList(),
+    /** What is being done right now ("Reading 2 of 5: …"), shown with the notices. */
+    val progress: String? = null,
     /** Landscape, or the fullscreen button: the video fills the display and the controls fade (§11). */
     val fullscreen: Boolean = false,
     /** `playlist.add_external`: Add a link… (§4.4). */
@@ -162,7 +172,7 @@ class ScreenActions(
     val pickFor: (Item) -> Unit,
     val playItem: (Item) -> Unit,
     val sendChat: (String) -> Unit,
-    val dismissNotice: () -> Unit,
+    val dismissNotice: (Long) -> Unit,
     val toggleFullscreen: () -> Unit = {},
     /** Opens the Add a link dialog. */
     val addLink: () -> Unit = {},
@@ -283,9 +293,8 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
             }
             if (!typing) {
                 Controls(state, actions, openSheet = { sheet = it })
-                state.notice?.let { Notice(it, actions.dismissNotice) }
+                Notices(state, actions)
                 state.resumeOffer?.let { ResumeOffer(it, actions) }
-                state.actionError?.let { ActionErrorNotice(it, actions.people.dismissError) }
                 PrimaryTabRow(selectedTabIndex = tab) {
                     Tab(tab == 0, { tab = 0 }, text = { Text("Viewers ${state.viewers.size}") })
                     Tab(tab == 1, { tab = 1 }, text = { Text("Playlist ${state.playlist.size}") })
@@ -415,6 +424,12 @@ private fun FullscreenVideo(
         val chatTop by animateDpAsState(if (shown) 72.dp else 0.dp, tween(200), label = "chatTop")
         ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset, topInset = chatTop)
         PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 72.dp))
+        // Notices over the video, bottom right (the web's toasts), above the bottom bar while it shows (C-19.4).
+        Notices(
+            state, actions,
+            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = chatInset + 12.dp).widthIn(max = 320.dp),
+            onVideo = true,
+        )
         if (alpha > 0f) {
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
@@ -637,12 +652,30 @@ private fun ResumeOffer(at: Double, actions: ScreenActions) {
     }
 }
 
+/**
+ * The notice area (C-19.4): what is being done, then the notices, oldest first (at most 3). Under the controls in
+ * portrait; over the video in fullscreen ([onVideo]). Nothing else writes here, so a notice stays its whole time.
+ */
 @Composable
-private fun Notice(text: String, onDismiss: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDismiss) { Text("OK") }
+private fun Notices(state: ScreenUiState, actions: ScreenActions, modifier: Modifier = Modifier, onVideo: Boolean = false) {
+    if (state.progress == null && state.notices.isEmpty()) return
+    Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(if (onVideo) 8.dp else 0.dp)) {
+        state.progress?.let { Notice(it, null, onVideo) }
+        state.notices.forEach { n -> key(n.id) { Notice(n.text, if (n.sticky) ({ actions.dismissNotice(n.id) }) else null, onVideo) } }
+    }
+}
+
+/** One notice: flat, the text, and Dismiss when it stays until dismissed. */
+@Composable
+private fun Notice(text: String, onDismiss: (() -> Unit)?, onVideo: Boolean) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = if (onVideo) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = if (onDismiss == null) 12.dp else 0.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f, fill = !onVideo).padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+            if (onDismiss != null) TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) { Text("Dismiss") }
         }
     }
 }

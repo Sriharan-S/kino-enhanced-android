@@ -164,7 +164,7 @@ class ScreenshotTest {
             ChatMessage(3, 0.0, "text", "v3", "Lee", "Ready when you are"),
         ),
         position = 754.0, duration = 1425.2, playing = true, zone = SyncZone.InSync, pingMs = 61.0, reconnecting = false,
-        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null, notice = null,
+        canToggle = true, canSeek = true, canAdd = true, canChat = true, error = null,
     )
     private val screenActions = ScreenActions({}, {}, {}, {}, {}, {}, {}, {}, {})
 
@@ -181,11 +181,24 @@ class ScreenshotTest {
         screenSample.copy(playing = false, zone = SyncZone.NoFile, error = me.sriharan.kino.core.media.PlaybackProblems.codecMessage("HEVC (H.265)", "vd")),
     )
 
-    /** A codec that failed while the rest plays (no sound): a notice that stays until OK (C-15.2). */
-    @Test fun screenCodecNotice() = screenShot(
-        "screen-codec-notice-dark",
-        screenSample.copy(notice = me.sriharan.kino.core.media.PlaybackProblems.codecMessage("DTS", "ad")),
+    private val codecNotice = me.sriharan.kino.core.NoticeStack.Notice(1, me.sriharan.kino.core.media.PlaybackProblems.codecMessage("DTS", "ad"), sticky = true, shownAt = 0)
+    private val timedNotices = listOf(
+        me.sriharan.kino.core.NoticeStack.Notice(2, "You don't have permission: playback.seek.", sticky = false, shownAt = 0),
+        me.sriharan.kino.core.NoticeStack.Notice(3, "Matched 2 of 3 items.", sticky = false, shownAt = 0),
     )
+
+    /** A codec that failed while the rest plays (no sound): a notice that stays until dismissed (C-15.2, C-19.4). */
+    @Test fun screenCodecNotice() = screenShot("screen-codec-notice-dark", screenSample.copy(notices = listOf(codecNotice)))
+
+    /** The notice area (C-19.4): at most 3, oldest first; timed ones have no button, a sticky one has Dismiss. */
+    @Test fun screenNotices() = screenShot(
+        "screen-notices-dark",
+        screenSample.copy(notices = listOf(codecNotice) + timedNotices, progress = "Reading 2 of 5: The Show S01E02.mkv"),
+    )
+
+    /** In fullscreen the notices lie over the video, bottom right, above the bar (C-19.4). */
+    @Config(qualifiers = "w891dp-h411dp-xxhdpi")
+    @Test fun fullscreenNotices() = screenShot("screen-fullscreen-notices-dark", screenSample.copy(fullscreen = true, playing = false, notices = listOf(codecNotice) + timedNotices))
 
     @Test fun screenPlaylistLight() = screenShot("screen-playlist-light", screenSample, dark = false)
 

@@ -17,6 +17,11 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   under Subtitles as "Next to the video" when it reaches Kino with the video: picked together in Open files… or Match
   my files…, or in the folder you add or match. It is never turned on by itself. Tested by unit and screenshot tests,
   not yet on a phone by hand.
+- **Notices you can read:** messages in a screen now stay 6 seconds each, up to three at a time, and one no longer
+  replaces another. Problems you need to act on (a codec this phone can't decode, a copy whose length differs) stay
+  until you tap Dismiss or the next video starts. When the theatre refuses something (for example a missing
+  permission), Kino now says so. In fullscreen the notices show over the video, bottom right. Tested by unit and
+  screenshot tests, not yet on a phone by hand.
 
 ## 0.3.3 — 2026-12-09
 
