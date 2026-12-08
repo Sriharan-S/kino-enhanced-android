@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -80,8 +81,17 @@ class ScreenDeviceTest {
         override fun setSpeed(speed: Double) = Unit
     }
 
-    private fun waitForText(text: String, ms: Long = 15_000) =
-        compose.waitUntil(ms) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    /** Waits for [text]; on a timeout the failure says what the app showed instead (and logs it as KinoDeviceTest). */
+    private fun waitForText(text: String, ms: Long = 15_000) {
+        try {
+            compose.waitUntil(ms) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val notice = runCatching { controller().notice.value }.getOrNull()
+            val tree = runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(maxDepth = 40) }.getOrDefault("?")
+            android.util.Log.e("KinoDeviceTest", "No \"$text\" after $ms ms. Notice: $notice\n$tree")
+            throw AssertionError("No \"$text\" after $ms ms. Notice: $notice", e)
+        }
+    }
 
     @Test
     fun a_screen_with_another_viewer() {
