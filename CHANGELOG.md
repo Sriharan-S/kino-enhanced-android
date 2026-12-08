@@ -3,7 +3,10 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.3.2 — 2026-12-08
+
+Chat that fits a phone, chat in fullscreen, the new pop-ups, and checked https links. Tested in CI (unit, screenshot and
+device tests on an emulator against a theatre, a live theatre), not yet on a phone by hand.
 
 - **Chat that fits a phone:** the chat (and every screen) now stays above the navigation bar. While you type, the top
   line, the controls and the tabs make way: the video stays at the top, and the newest messages and the message box sit
@@ -13,6 +16,10 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
 - **New chat pop-ups**, the same on Windows, the web and Android: bubbles at the bottom left of the video with the
   sender's initial on their own colour, their name in that colour, and the message or GIF below. Tap one to open the
   chat; long-press one for **Mute pop-ups from <name>**.
+- **Links:** Kino now checks the certificates of https links (Mozilla's list, as browsers do), and a link that won't
+  play says so as a link rather than asking for another copy of a file. Tested on an emulator: an https video link
+  loads and plays, and a YouTube item gets ready. YouTube refuses to play on the test machine (a cloud server), so
+  whether YouTube plays needs a phone.
 
 ## 0.3.1 — 2026-12-08
 
