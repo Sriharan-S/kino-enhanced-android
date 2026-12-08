@@ -3,6 +3,14 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## 0.3.3 — 2026-12-09
+
+- **Viewers, Playlist and Chat in fullscreen:** the fullscreen controls now have all three at the bottom right, left of
+  picture and fullscreen behind a thin divider (as on Windows and the web). Viewers and Playlist show their counts,
+  Chat the unread messages. One opens it on the right, next to the video; another switches it; tapping the open one or
+  the panel's ✕ closes it. On a small phone the buttons get a little tighter while the panel is open, so they all fit.
+  Tested by screenshot tests, not yet on a phone by hand.
+
 ## 0.3.2 — 2026-12-08
 
 Chat that fits a phone, chat in fullscreen, the new pop-ups, and checked https links. Tested in CI (unit, screenshot and

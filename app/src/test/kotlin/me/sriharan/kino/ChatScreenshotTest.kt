@@ -3,9 +3,11 @@ package me.sriharan.kino
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -251,12 +253,49 @@ class ChatScreenshotTest {
         compose.onNodeWithContentDescription("Chat, 2 unread").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Ready when you are").assertExists()
-        compose.onNodeWithContentDescription("Close the chat").assertExists()
+        compose.onNodeWithContentDescription("Close the side panel").assertExists()
         compose.onRoot().captureRoboImage("build/screenshots/chat-fullscreen-panel-dark.png")
-        compose.onNodeWithContentDescription("Close the chat").performClick()
+        compose.onNodeWithContentDescription("Close the side panel").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Ready when you are").assertDoesNotExist()
         assertEquals(listOf("inView false", "inView true", "inView false"), calls)
+    }
+
+    /**
+     * Fullscreen's bottom bar: Viewers, Playlist and Chat left of picture and fullscreen (owner request 2026-12-09).
+     * One opens the side panel on it, another switches it, the open one closes it; the chat counts as in view only on Chat.
+     */
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun fullscreenPanelTabs() {
+        val calls = mutableListOf<String>()
+        setScreen(chat(ChatUiState(unread = 2)).copy(fullscreen = true, playing = false), tab = 2, actions = actions(ChatActions(inView = { calls += "inView $it" })))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Viewers, 3").performClick()
+        compose.waitForIdle()
+        assertEquals(true, compose.onAllNodesWithText("Asha").fetchSemanticsNodes().isNotEmpty())
+        compose.onRoot().captureRoboImage("build/screenshots/fullscreen-panel-viewers-dark.png")
+        compose.onNodeWithContentDescription("Playlist, 1").performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText("Asha").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Chat, 2 unread").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ready when you are").assertExists()
+        compose.onNodeWithContentDescription("Close the side panel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close the side panel").assertDoesNotExist()
+        assertEquals(listOf("inView false", "inView true", "inView false"), calls)
+    }
+
+    /** The panel open on a narrow landscape phone: the controls beside it still fit (compact buttons). */
+    @Config(qualifiers = "w740dp-h360dp-land-xxhdpi")
+    @Test fun fullscreenPanelOnASmallPhone() {
+        setScreen(sample.copy(fullscreen = true, playing = false), tab = 0)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Viewers, 3").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Picture and sound").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screenshots/fullscreen-panel-small-dark.png")
     }
 
     /** In fullscreen a pop-up opens the panel, and fullscreen stays. */
@@ -267,7 +306,7 @@ class ChatScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Lee: ok").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Close the chat").assertExists()
+        compose.onNodeWithContentDescription("Close the side panel").assertExists()
         assertEquals(false, toggled)
     }
 }
