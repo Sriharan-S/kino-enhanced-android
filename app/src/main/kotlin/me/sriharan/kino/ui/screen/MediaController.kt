@@ -1,0 +1,331 @@
+package me.sriharan.kino.ui.screen
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.sriharan.kino.core.Diag
+import me.sriharan.kino.core.ScreenSession
+import me.sriharan.kino.core.media.PlayerPrefs
+import me.sriharan.kino.core.media.SubChoice
+import me.sriharan.kino.core.media.SubtitleChoices
+import me.sriharan.kino.core.media.SubtitleStyle
+import me.sriharan.kino.core.media.ViewSettings
+import me.sriharan.kino.core.net.TheatreException
+import me.sriharan.kino.core.protocol.Item
+import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.core.protocol.SubMeta
+import me.sriharan.kino.core.protocol.ViewerInfo
+import me.sriharan.kino.data.MediaPrefs
+import me.sriharan.kino.player.MediaProbe
+import me.sriharan.kino.player.MpvPlayer
+import me.sriharan.kino.ui.friendlyError
+import java.io.File
+
+/**
+ * Subtitles, audio track, picture and sound for the screen this device is in (wiki Reference-Subtitles-View-and-Storage
+ * §1–§6). Everything here stays on the device except a subtitle file the viewer chooses to share. The subtitle choice
+ * per item, and this viewer's own files, are kept in memory for the screen and forgotten when it is left.
+ */
+class MediaController(
+    private val context: Context,
+    private val player: MpvPlayer,
+    private val prefs: MediaPrefs,
+    private val scope: CoroutineScope,
+) {
+    /** What the sheets show that isn't a preference. */
+    private data class Local(
+        val choices: Map<String, SubChoice> = emptyMap(),
+        val own: Map<String, SubChoice.Own> = emptyMap(),
+        val status: String? = null,
+        val share: Boolean = false,
+        val muted: Boolean = false,
+        val askBoost: Boolean = false,
+        /** The item whose file is loaded in the player, or null while none is (or it is loading). */
+        val loaded: Item? = null,
+    )
+
+    private data class SessionBits(
+        val subs: List<SubMeta> = emptyList(),
+        val item: Item? = null,
+        val self: ViewerInfo? = null,
+        val inScreen: Boolean = false,
+    )
+
+    private val local = MutableStateFlow(Local())
+    private val session = MutableStateFlow<ScreenSession?>(null)
+    private var watching: Job? = null
+
+    private val cacheRoot get() = File(context.cacheDir, "subs")
+
+    init {
+        player.setVolume(prefs.value.value.effectiveVolume)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val bits = session.flatMapLatest { s ->
+        if (s == null) flowOf(SessionBits()) else combine(s.subs, s.currentItem, s.self) { subs, item, self -> SessionBits(subs, item, self, true) }
+    }
+
+    /** Everything the three sheets and the sync details show. */
+    val ui: StateFlow<MediaUiState> = combine(prefs.value, player.tracksFlow, local, bits) { p, tracks, l, b ->
+        val item = b.item
+        val loaded = l.loaded?.takeIf { it.id == item?.id }
+        val key = loaded?.let(PlayerPrefs::mediaKey)
+        val subTracks = if (loaded != null) tracks else emptyList()
+        val shown = SubtitleChoices.shown(item?.let { l.choices[it.id] }, subTracks)
+        val canShare = item != null && b.self?.can(Permissions.SUBTITLES_SHARE) == true
+        val offsetKey = SubtitleChoices.offsetKey(shown, b.subs, key)
+        MediaUiState(
+            available = item != null && !item.isYouTube,
+            loaded = loaded != null,
+            subOptions = SubtitleChoices.options(subTracks, b.subs, item?.id, item?.let { l.own[it.id] }),
+            subShown = shown,
+            canShareSubs = canShare,
+            shareSubs = l.share,
+            unshareName = SubtitleChoices.unshareable(shown, b.subs, b.self?.id, canShare)?.name,
+            subStatus = l.status,
+            subOffsetMs = p.subtitleOffset(offsetKey),
+            subOffsetEnabled = offsetKey != null,
+            subStyle = p.subtitles.clamped(),
+            audioTracks = if (loaded != null) tracks.filter { it.type == "audio" } else emptyList(),
+            view = p.viewFor(key),
+            perFile = p.hasOverride(key),
+            canReset = p.canResetView(key),
+            syncOffsetMs = p.syncOffsetMs,
+            inScreen = b.inScreen,
+            showSyncDetails = p.syncDetailsShown,
+            volume = p.effectiveVolume,
+            boostAccepted = p.boostAccepted,
+            muted = l.muted,
+            askBoost = l.askBoost,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, MediaUiState())
+
+    // ---- The screen's life (ScreenController calls these) ---------------------------------------
+
+    fun attach(s: ScreenSession) {
+        session.value = s
+        s.engine.personalOffsetMs = prefs.value.value.syncOffsetMs // applied inside the drift formula
+        watching = scope.launch {
+            launch {
+                // A shared file that left the list: anyone showing it goes back to Off (§1.3).
+                s.subs.collect { subs ->
+                    val before = local.value.choices
+                    val after = SubtitleChoices.dropRemoved(before, subs)
+                    if (after == before) return@collect
+                    local.update { it.copy(choices = after) }
+                    val id = local.value.loaded?.id
+                    if (id != null && before[id] != after[id]) applyChoice(SubChoice.Off)
+                }
+            }
+            launch {
+                s.currentItem.collect { item -> if (item?.id != local.value.loaded?.id) local.update { it.copy(loaded = null, status = null) } }
+            }
+        }
+    }
+
+    fun detach() {
+        watching?.cancel()
+        watching = null
+        session.value = null
+        local.update { Local(muted = it.muted) } // the choices and own files are per screen
+        scope.launch(Dispatchers.IO) { cacheRoot.deleteRecursively() } // the shared-file cache too (§12)
+    }
+
+    /** A file finished loading for [item]: its picture settings, the subtitle look and timing, and its choice again. */
+    fun onFileLoaded(item: Item) {
+        local.update { it.copy(loaded = item) }
+        player.applyView(prefs.value.value.viewFor(PlayerPrefs.mediaKey(item)))
+        player.setMuted(local.value.muted)
+        val choice = local.value.choices[item.id]
+        if (choice != null) applyChoice(choice) else applyStyle() // external tracks vanish on reload
+    }
+
+    // ---- Subtitles ----------------------------------------------------------------------------
+
+    fun chooseSubtitle(choice: SubChoice) {
+        val item = session.value?.currentItem?.value ?: return
+        local.update { it.copy(choices = it.choices + (item.id to choice), status = null) }
+        applyChoice(choice)
+    }
+
+    fun setShare(on: Boolean) = local.update { it.copy(share = on) }
+
+    /** Load a file…: shown at once as "Your file", and shared too when the box is ticked (§1.3). */
+    fun loadSubtitle(uri: Uri) {
+        val s = session.value
+        val item = s?.currentItem?.value
+        if (s == null || item == null) return status("Open a video first.")
+        scope.launch {
+            val name = withContext(Dispatchers.IO) { MediaProbe.displayName(context, uri) }?.replace(Regex("[/\\\\]"), "_") ?: "subtitles.srt"
+            if (ScreenSession.subtitleFormatOf(name) == null) return@launch status("Kino reads .srt, .vtt, .ass and .ssa subtitle files.")
+            val bytes = try {
+                withContext(Dispatchers.IO) {
+                    val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("unreadable")
+                    val file = File(cacheRoot, "own/${item.id}/$name")
+                    file.parentFile?.mkdirs()
+                    file.writeBytes(data)
+                    data
+                }
+            } catch (e: Exception) {
+                Diag.add("media", "own subtitle unreadable: ${e.javaClass.simpleName}")
+                return@launch status("Couldn't load the subtitles: ${friendlyError(e)}")
+            }
+            val own = SubChoice.Own(name, File(cacheRoot, "own/${item.id}/$name").path)
+            local.update { it.copy(own = it.own + (item.id to own), choices = it.choices + (item.id to own), status = null) }
+            applyChoice(own)
+            if (local.value.share && s.can(Permissions.SUBTITLES_SHARE)) {
+                status("Sharing…")
+                try {
+                    s.shareSubtitle(item.id, name, bytes)
+                    status("Shared $name with everyone.")
+                } catch (e: Exception) {
+                    status("Couldn't share: ${if (e is TheatreException && e.status == 413) "the file is over 1 MB compressed" else friendlyError(e)}")
+                }
+            }
+        }
+    }
+
+    /** Stop sharing this file: removed for everyone; anyone showing it goes back to Off. The theatre checks rank. */
+    fun unshare() {
+        val s = session.value ?: return
+        val item = s.currentItem.value ?: return
+        val meta = SubtitleChoices.unshareable(local.value.choices[item.id] ?: return, s.subs.value, s.self.value?.id, s.can(Permissions.SUBTITLES_SHARE))
+            ?: return
+        scope.launch {
+            runCatching { s.unshareSubtitle(meta.id) }
+                .onSuccess { status("Stopped sharing ${meta.name}.") }
+                .onFailure { status(friendlyError(it)) }
+        }
+    }
+
+    fun setSubtitleOffset(ms: Double) {
+        val key = currentOffsetKey() ?: return
+        prefs.update { it.withSubtitleOffset(key, ms) }
+        applyStyle()
+    }
+
+    fun setSubtitleStyle(style: SubtitleStyle) {
+        prefs.update { it.copy(subtitles = style.clamped()) }
+        applyStyle()
+    }
+
+    private fun currentOffsetKey(): String? {
+        val s = session.value ?: return null
+        val loaded = local.value.loaded?.takeIf { it.id == s.currentItem.value?.id } ?: return null
+        val choice = SubtitleChoices.shown(local.value.choices[loaded.id], player.tracks("sub"))
+        return SubtitleChoices.offsetKey(choice, s.subs.value, PlayerPrefs.mediaKey(loaded))
+    }
+
+    private fun applyStyle() {
+        player.applySubtitleStyle(prefs.value.value.subtitles, prefs.value.value.subtitleOffset(currentOffsetKey()))
+    }
+
+    /** Shows [choice] if the item's file is loaded (otherwise it applies once it is). */
+    private fun applyChoice(choice: SubChoice) {
+        val s = session.value ?: return
+        val loaded = local.value.loaded ?: return
+        if (loaded.id != s.currentItem.value?.id) return
+        scope.launch {
+            try {
+                when (choice) {
+                    SubChoice.Off -> player.selectSubtitle(null)
+                    is SubChoice.Embedded -> player.selectSubtitle(choice.trackId)
+                    is SubChoice.Own -> player.showSubtitleFile(choice.path)
+                    is SubChoice.Shared -> sharedFile(s, choice.id)?.let { player.showSubtitleFile(it.path) }
+                }
+            } catch (e: Exception) {
+                status("Couldn't load the subtitles: ${friendlyError(e)}")
+            }
+            applyStyle() // the timing offset belongs to the chosen file
+        }
+    }
+
+    /** Downloads a shared file once into the cache, keeping its format as the extension for libmpv. */
+    private suspend fun sharedFile(s: ScreenSession, id: String): File? {
+        val meta = s.subs.value.firstOrNull { it.id == id } ?: return null
+        val file = File(cacheRoot, "${s.code.value}/${meta.id}.${meta.format}")
+        if (file.length() > 0) return file
+        val bytes = s.downloadSubtitle(meta)
+        withContext(Dispatchers.IO) {
+            file.parentFile?.mkdirs()
+            file.writeBytes(bytes)
+        }
+        return file
+    }
+
+    private fun status(text: String?) = local.update { it.copy(status = text) }
+
+    // ---- Audio track ----------------------------------------------------------------------------
+
+    fun selectAudio(id: Int) = player.selectAudio(id)
+
+    // ---- Picture and sound ----------------------------------------------------------------------
+
+    private fun viewKey(): String? {
+        val loaded = local.value.loaded ?: return null
+        return if (loaded.id == session.value?.currentItem?.value?.id) PlayerPrefs.mediaKey(loaded) else null
+    }
+
+    fun setView(v: ViewSettings) {
+        val key = viewKey()
+        prefs.update { it.withView(key, v) }
+        player.applyView(prefs.value.value.viewFor(key))
+    }
+
+    fun rememberForFile(on: Boolean) {
+        val key = viewKey() ?: return
+        prefs.update { it.rememberForFile(key, on) }
+        player.applyView(prefs.value.value.viewFor(key))
+    }
+
+    fun resetView() {
+        val key = viewKey()
+        prefs.update { it.resetView(key) }
+        player.applyView(prefs.value.value.viewFor(key))
+    }
+
+    fun setSyncOffset(ms: Double) {
+        prefs.update { it.withSyncOffset(ms) }
+        session.value?.engine?.personalOffsetMs = prefs.value.value.syncOffsetMs
+    }
+
+    fun setShowSyncDetails(on: Boolean) = prefs.update { it.copy(showSyncDetails = on) }
+
+    /** Above 100% needs the one-time yes: until then the slider stops at 100 and the question opens (§3.2). */
+    fun setVolume(percent: Double) {
+        if (percent > PlayerPrefs.MAX_VOLUME && !prefs.value.value.boostAccepted) {
+            prefs.update { it.withVolume(PlayerPrefs.MAX_VOLUME) }
+            local.update { it.copy(askBoost = true) }
+        } else {
+            prefs.update { it.withVolume(percent) }
+        }
+        player.setVolume(prefs.value.value.effectiveVolume)
+    }
+
+    fun answerBoost(allow: Boolean) {
+        local.update { it.copy(askBoost = false) }
+        if (!allow) return
+        prefs.update { it.copy(boostAccepted = true).withVolume(PlayerPrefs.BOOST_START) }
+        player.setVolume(prefs.value.value.effectiveVolume)
+    }
+
+    /** Mute is not saved (as Windows and the web). */
+    fun toggleMute() {
+        local.update { it.copy(muted = !it.muted) }
+        player.setMuted(local.value.muted)
+    }
+}

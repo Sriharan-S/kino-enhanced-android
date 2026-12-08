@@ -28,6 +28,7 @@ import me.sriharan.kino.core.net.TheatreEntry
 import me.sriharan.kino.core.protocol.CreateScreenRequest
 import me.sriharan.kino.core.protocol.Item
 import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.data.MediaPrefs
 import me.sriharan.kino.player.MediaProbe
 import me.sriharan.kino.player.MpvPlayer
 import me.sriharan.kino.ui.friendlyError
@@ -41,6 +42,9 @@ import kotlin.math.round
  */
 class ScreenController(private val app: KinoApplication) : ViewModel(), SessionStarter {
     val player = MpvPlayer(app)
+
+    /** Subtitles, audio track, picture and sound (MediaController.kt). */
+    val media = MediaController(app, player, MediaPrefs(app), viewModelScope)
 
     private val _session = MutableStateFlow<ScreenSession?>(null)
     val session: StateFlow<ScreenSession?> = _session.asStateFlow()
@@ -100,6 +104,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _session.value = null
         _theatre.value = null
         s.close()
+        media.detach()
         player.stop()
         loading = null
         loaded = null
@@ -115,6 +120,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         s.engine.requireLoadedItem = true
         _session.value = s
         _theatre.value = theatre
+        media.attach(s)
         attached = viewModelScope.launch {
             launch {
                 s.events.collect { e ->
@@ -156,6 +162,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         if (loaded?.second == source && player.mediaDuration != null) {
             loaded = key
             s.engine.loadedItemId = item.id
+            media.onFileLoaded(item)
             return
         }
         loading = key
@@ -174,6 +181,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         }
         loaded = key
         s.engine.loadedItemId = item.id
+        media.onFileLoaded(item)
         // A link added without a length gets it from the host's player, so the screen can end it (§13).
         val d = player.mediaDuration
         if (!item.isLocal && item.duration == null && d != null && s.isTimelineAuthority) {
