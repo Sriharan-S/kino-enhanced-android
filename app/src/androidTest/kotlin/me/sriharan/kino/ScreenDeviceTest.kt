@@ -98,7 +98,7 @@ class ScreenDeviceTest {
         try {
             compose.waitUntil(ms) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-            val notice = runCatching { controller().notice.value }.getOrNull()
+            val notice = runCatching { controller().notices.value.joinToString(" | ") { it.text } }.getOrNull()
             val tree = runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(maxDepth = 40) }.getOrDefault("?")
             android.util.Log.e("KinoDeviceTest", "No \"$text\" after $ms ms. Notice: $notice\n$tree")
             throw AssertionError("No \"$text\" after $ms ms. Notice: $notice", e)

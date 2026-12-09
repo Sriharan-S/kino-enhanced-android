@@ -90,6 +90,15 @@ object People {
         else -> Band.Poor
     }
 
+    /** The device icon's accessible name and tooltip (C-10.3, the web's): `Windows`, `Linux`, `Android`, `Web browser`. */
+    fun deviceLabel(device: String?): String? = when (device) {
+        "windows" -> "Windows"
+        "linux" -> "Linux"
+        "android" -> "Android"
+        "web" -> "Web browser"
+        else -> null
+    }
+
     /** `Windows`, `Linux`, `Android`, `Web` (Windows' text, §6.5). */
     fun deviceName(device: String?): String? = when (device) {
         null, "" -> null

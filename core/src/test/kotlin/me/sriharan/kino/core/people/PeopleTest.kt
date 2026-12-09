@@ -124,6 +124,12 @@ class PeopleTest {
         assertEquals("Android", People.deviceName("android"))
         assertEquals("Web", People.deviceName("web"))
         assertEquals(null, People.deviceName(null))
+        assertEquals("Web browser", People.deviceLabel("web"))
+        assertEquals("Windows", People.deviceLabel("windows"))
+        assertEquals("Linux", People.deviceLabel("linux"))
+        assertEquals("Android", People.deviceLabel("android"))
+        assertEquals(null, People.deviceLabel("fridge"))
+        assertEquals(null, People.deviceLabel(null))
     }
 
     @Test fun overrides() {

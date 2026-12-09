@@ -2,6 +2,11 @@
 
 package me.sriharan.kino.ui.screen
 
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import me.sriharan.kino.ui.DeviceIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -271,7 +276,7 @@ fun PeopleList(state: ScreenUiState, actions: ScreenActions) {
     }
 }
 
-/** One viewer (§6.2): colour dot, name, chat-muted mark and badges; then status, ping and device. */
+/** One viewer (§6.2): colour dot, device icon (C-10.3), name, chat-muted mark and badges; then status and ping. */
 @Composable
 fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?) {
     Surface(
@@ -285,6 +290,7 @@ fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (state.screen?.showDevices != false) DeviceIcon(v.device)
                     Text(v.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (v.muted) Icon(KinoIcons.mute, "Chat-muted", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     ViewerBadges(v, state)
@@ -298,12 +304,31 @@ fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?) {
     }
 }
 
-/** Line 2: `🟢 in sync · ● 42 ms · Android`, or `reconnecting…`. */
+/**
+ * The viewer's platform (C-10.3, as the web): a 14 dp monochrome icon before the name, the platform's name as its
+ * accessible name and as a tooltip on a long press. Nothing for an unknown device (its name is in line 2 instead).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeviceIcon(device: String?) {
+    val icon = DeviceIcons.forDevice(device) ?: return
+    val label = People.deviceLabel(device) ?: return
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        Icon(icon, label, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Line 2: `🟢 in sync · ● 42 ms` (an unknown device's name after it), or `reconnecting…`. */
 @Composable
 private fun ViewerDetail(v: ViewerInfo, showDevices: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.bodySmall
-    val device = if (showDevices) People.deviceName(v.device) else null
+    // Known platforms have their icon on line 1; another value is still named here (Windows' text).
+    val device = if (showDevices && DeviceIcons.forDevice(v.device) == null) People.deviceName(v.device) else null
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!v.connected) {
             Text(listOfNotNull("reconnecting…", device).joinToString(" · "), style = style, color = muted)

@@ -29,6 +29,9 @@ tagged `v<version>`, and each `## <version>` section becomes that release's note
   video with Kino. In a screen they are added to the playlist, used as your copy of what's playing, or matched, as
   dropping files does on Windows; outside a screen a file or link plays alone. Shared text with an invite in it joins
   that screen. Tested by unit tests, not yet on a phone by hand.
+- **Device icons:** the Viewers list shows each person's platform as a small icon before their name (Windows, Linux,
+  Android or a web browser, as on the web); TalkBack reads it, and a long press names it. Tested by screenshot tests,
+  not yet on a phone by hand.
 
 ## 0.3.3 — 2026-12-09
 

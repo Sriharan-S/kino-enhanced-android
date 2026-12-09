@@ -84,6 +84,15 @@ class PeopleScreenshotTest {
 
     @Test fun viewersAsHost() = shot("people-viewers-host-dark") { ScreenUi(asHost, actions, 0) {} }
 
+    /** C-10.3: each viewer's platform as an icon before the name, named for TalkBack as the web does. */
+    @Test fun deviceIcons() {
+        compose.setContent { KinoTheme(dark = true) { ScreenUi(asHost, actions, 0) {} } }
+        for (name in listOf("Windows", "Web browser", "Android", "Linux")) {
+            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(name)).fetchSemanticsNodes().let { org.junit.Assert.assertTrue(name, it.isNotEmpty()) }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/people-device-icons-dark.png")
+    }
+
     @Test fun viewersAsHostLight() = shot("people-viewers-host-light", dark = false) { ScreenUi(asHost, actions, 0) {} }
 
     @Test fun viewersAsViewer() = shot("people-viewers-viewer-dark") { ScreenUi(asViewer, actions, 0) {} }
