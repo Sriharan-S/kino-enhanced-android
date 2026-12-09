@@ -1,0 +1,92 @@
+# Release test checklist (Android)
+
+The manual part of a release (C-21.6): what the unit, screenshot and emulator tests can't see. Run it on a real phone
+with the release APK before announcing the release (the tag builds and signs it), then add a row to the record at the
+end. A second device in the same screen is needed for the sync and chat checks: the web client
+(<https://app.kino.sriharan.me>) is enough. A second phone, or one on Android 8–12 if the main one is newer, catches
+more.
+
+Use test media, not personal files. Tick a box only after seeing it work; write what failed in the record.
+
+## 1. Install, update and signature
+
+- [ ] Fresh install from <https://kino.sriharan.me/get/android/latest/Kino-arm64-v8a.apk> (or the phone's ABI): Android
+      asks once to allow the browser to install apps; Kino opens; About shows the version you're releasing.
+- [ ] The APK's checksum is in the release's `SHA256SUMS.txt`, and its signer is Kino's release key:
+      `apksigner verify --print-certs Kino-<version>-arm64-v8a.apk` shows the SHA-256 in
+      <https://kino.sriharan.me/.well-known/assetlinks.json>.
+- [ ] **Update from the previous release** with the in-app updater: the lobby shows "Kino <new> is available";
+      Update now asks to "Allow Kino to install updates" (Open settings, allow, come back: the download starts by
+      itself); Android asks to confirm; Kino closes. Open it again: "Kino updated to <new>" once, and the name,
+      profiles, screens you belong to and resume positions are still there.
+- [ ] Check for updates (lobby footer) says "Kino is up to date" on the new version.
+- [ ] An invite link (`https://kino.sriharan.me/join…`) tapped in a chat app opens Kino straight away, not the browser
+      (`adb shell pm get-app-links me.sriharan.kino` shows `kino.sriharan.me: verified`).
+
+## 2. Permissions
+
+- [ ] Nothing is asked on the first start. Picking files and folders needs no storage permission (Android's picker).
+- [ ] The only prompt is "Install unknown apps", and only when updating.
+
+## 3. Screens
+
+- [ ] Create a public screen; the lobby lists it with its theatre.
+- [ ] Join it from another device with the invite link, and with the code typed in.
+- [ ] A private screen asks for the password; a wrong one is refused with a reason; rejoining later doesn't ask again.
+- [ ] Change your name in Viewers: the other device sees it at once.
+- [ ] Leave: back to the lobby; the other device sees you go.
+
+## 4. Files, folders and links
+
+- [ ] Open files… (one, then several) and Add folder… (natural order, no subfolders); Match my files… and Match a
+      folder… pair the playlist with your copies without adding anything.
+- [ ] **Open with Kino** from the Files app, and **Share to Kino** (one file, several files, a link) from another app:
+      in a screen they are added or used as your copy; outside one a file or link plays alone. Shared text with an
+      invite in it joins that screen.
+- [ ] Add a link… with an https MP4 plays; a link that answers 404 says so; a file with sound this phone can't decode
+      (DTS) names the codec in a notice that stays until Dismiss.
+
+## 5. Playback and sync
+
+- [ ] Play, pause, seek on the bar; a tap on the video plays or pauses for everyone, a double tap goes fullscreen: the
+      other device follows within a second.
+- [ ] **5-minute sync check:** both devices playing, side by side; no jumps, no audible echo, the sync readout stays
+      "In sync".
+- [ ] **Rotate** portrait to landscape and back while playing: no restart, still in the screen, still in step.
+- [ ] **Background:** press Home while playing: the sound goes on, the media notification shows the item and the
+      screen, and its play/pause and next/previous control the screen (with your permissions). A phone call mutes Kino
+      and unmutes it afterwards, without pausing anyone else.
+- [ ] Lock the phone for a minute and unlock it: it catches up on its own.
+- [ ] Fullscreen: Viewers, Playlist and Chat at the bottom right open the panel beside the video; another switches it;
+      ✕ closes it.
+- [ ] Turn Wi-Fi off for 10 s while playing: "Reconnecting…", then back in step without rejoining.
+
+## 6. Chat and notices
+
+- [ ] While typing, the message box and the newest messages sit just above the keyboard and the video stays at the
+      top; nothing is under the navigation bar (gesture and three-button navigation).
+- [ ] Messages and a GIF both ways; with the chat closed or in fullscreen they pop up at the bottom left of the video;
+      tapping one opens the chat; a long press offers "Mute pop-ups from <name>".
+- [ ] A reaction floats up on both devices.
+- [ ] Notices stay about 6 s, at most three at a time; one you need to act on stays until Dismiss.
+
+## 7. Subtitles and YouTube
+
+- [ ] A subtitle file named after the video, picked with it (or in its folder), is offered as "Next to the video"
+      and isn't turned on by itself; sharing it reaches the other device; style and offset apply.
+- [ ] A YouTube link plays on both, in step; pause and seek follow; "Show YouTube's controls" brings back its quality
+      menu. (Needs an up-to-date Android System WebView.)
+
+## 8. Profiles, leave and uninstall
+
+- [ ] Lobby, your name, Switch…: make a second profile; Kino restarts in it, shows its name, and is a different viewer
+      in a screen. Switching back restores the first one's name and settings.
+- [ ] Swipe Kino away from Recents while in a screen: the other device sees you leave (at once, or as away and then
+      gone within a minute).
+- [ ] Uninstall from Settings, Apps: Kino is gone. A reinstall is a new viewer (the device key isn't backed up).
+
+## Record
+
+| Date | Version | Phone, Android version | ABI | Tester | Other device | Result | Notes |
+|---|---|---|---|---|---|---|---|
+| | | | | | | | |
