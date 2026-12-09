@@ -15,8 +15,8 @@ their own copy of a video, and Kino keeps play, pause and seek in step. Android 
   [x86_64](https://kino.sriharan.me/get/android/latest/Kino-x86_64.apk) or
   [x86](https://kino.sriharan.me/get/android/latest/Kino-x86.apk); release notes and checksums are on
   [GitHub](https://github.com/Sriharan-S/kino-enhanced-android/releases/latest). Kino updates itself from inside the app.
-- **Status:** 0.3.0 (2026-12-08): the lobby, the screen, chat, media, people, YouTube, links, folders, watching alone,
-  diagnostics, taps and keys, and updates, tested in
+- **Status:** 0.4.0 (2026-12-09): the lobby, the screen, chat, media, people, YouTube, links, folders, watching alone,
+  diagnostics, taps and keys, updates, profiles, and Open with / Share to Kino, tested in
   CI and on its emulator but not yet on a phone by hand. YouTube items play since 0.1.1. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Layout

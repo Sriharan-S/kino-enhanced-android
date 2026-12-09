@@ -3,7 +3,11 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.4.0 — 2026-12-09
+
+Profiles, Open with and Share to Kino, subtitles next to the video, notices you can read, codecs named, update when a
+theatre needs it, and device icons. Tested in CI (unit, screenshot and device tests on an emulator against a theatre, a
+live theatre), not yet on a phone by hand.
 
 - **Profiles:** one phone can now be more than one viewer. Tap your name in the lobby, then **Switch…** next to Profile, and
   pick or make a profile: each has its own identity in screens, its own name, the screens you belong to, chat choices,
