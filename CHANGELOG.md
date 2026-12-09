@@ -3,7 +3,7 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
-## Unreleased
+## 0.4.1 — 2026-12-09
 
 Change your name in a screen, the invite code only for those who may share it, what's playing in the lobby, double tap
 to seek, and update links that stay on Kino's site. Tested in CI (unit, screenshot and device tests on an emulator, live
