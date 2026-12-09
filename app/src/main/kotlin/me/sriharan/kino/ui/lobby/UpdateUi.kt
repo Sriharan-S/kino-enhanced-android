@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.sriharan.kino.ui.KinoIcons
 import me.sriharan.kino.ui.theme.LocalKinoColors
+import me.sriharan.kino.update.UpdateController
 import me.sriharan.kino.update.UpdateDialog
 import me.sriharan.kino.update.UpdateNotice
 import me.sriharan.kino.update.UpdateUiState
@@ -43,6 +44,8 @@ class UpdateActions(
     val cancel: () -> Unit = {},
     val openSettings: () -> Unit = {},
     val dismissNotice: () -> Unit = {},
+    /** "What's new": shows the notes in Kino and returns true, or false when they aren't known (the download page opens). */
+    val whatsNew: () -> Boolean = { false },
 )
 
 /** The lobby's update card (Windows' update bar): available, updated, up to date, or couldn't check. */
@@ -68,7 +71,7 @@ fun UpdateNoticeCard(notice: UpdateNotice, actions: UpdateActions) {
                 TextButton(onClick = {
                     when (action) {
                         UpdateNotice.Action.Offer -> actions.offer()
-                        is UpdateNotice.Action.Open -> uri.openUri(action.url)
+                        UpdateNotice.Action.WhatsNew -> if (!actions.whatsNew()) uri.openUri(UpdateController.DOWNLOAD_PAGE)
                         is UpdateNotice.Action.Download -> uri.openUri(action.url)
                     }
                 }) { Text(action.label) }
@@ -119,7 +122,7 @@ fun UpdateDialogUi(dialog: UpdateDialog, actions: UpdateActions) {
                 if (dialog.cantUpdate == null) {
                     TextButton(onClick = actions.updateNow) { Text("Update now") }
                 } else {
-                    TextButton(onClick = { uri.openUri(dialog.page); actions.close() }) { Text("Open release page") }
+                    TextButton(onClick = { uri.openUri(dialog.page); actions.close() }) { Text("Open download page") }
                 }
             },
             dismissButton = {
@@ -173,9 +176,20 @@ fun UpdateDialogUi(dialog: UpdateDialog, actions: UpdateActions) {
         is UpdateDialog.Failed -> AlertDialog(
             onDismissRequest = actions.close,
             title = { Text("Couldn't update Kino") },
-            text = { Text(dialog.message + "\n\nYou can also download the new version from the release page.") },
-            confirmButton = { TextButton(onClick = { uri.openUri(dialog.page); actions.close() }) { Text("Open release page") } },
+            text = { Text(dialog.message + "\n\nYou can also download the new version from Kino's download page.") },
+            confirmButton = { TextButton(onClick = { uri.openUri(dialog.page); actions.close() }) { Text("Open download page") } },
             dismissButton = { TextButton(onClick = actions.close) { Text("Close") } },
+        )
+
+        is UpdateDialog.Notes -> AlertDialog(
+            onDismissRequest = actions.close,
+            title = { Text("What's new in Kino ${dialog.version}") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(dialog.notes, style = MaterialTheme.typography.bodyMedium) }
+                }
+            },
+            confirmButton = { TextButton(onClick = actions.close) { Text("Close") } },
         )
     }
 }

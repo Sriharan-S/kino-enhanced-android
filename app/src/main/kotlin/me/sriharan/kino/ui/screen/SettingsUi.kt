@@ -49,16 +49,19 @@ fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, 
 
 /**
  * Screen settings (wiki Reference-Lobby-and-Screens §13.3, as the web): everyone sees them; changing them needs
- * `screen.settings`, a new code `screen.invite`, closing the screen being the host (not the acting host).
+ * `screen.settings`; the code and a new code need `screen.invite` (C-6.11); closing the screen being the host (not the
+ * acting host).
  */
 @Composable
 fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}) {
     val screen = state.screen ?: return PageScaffold("Screen settings", onClose) { Hint("Connecting…") }
     val canEdit = state.can(Permissions.SCREEN_SETTINGS)
+    val canInvite = state.can(Permissions.SCREEN_INVITE)
     var draft by remember { mutableStateOf(SettingsDraft.of(screen)) }
     var dirty by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) } // text, is an error
     var confirmCode by remember { mutableStateOf(false) }
+    LaunchedEffect(canInvite) { if (!canInvite) confirmCode = false }
     var confirmClose by remember { mutableStateOf(false) }
 
     // New settings arrived (ours after Save, or someone else's): follow them unless there are unsaved edits.
@@ -110,6 +113,10 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit,
         )
         SwitchRow("Show everyone's device type", draft.showDevices, canEdit) { edit(draft.copy(showDevices = it)) }
         SwitchRow("Play the next item when one ends", draft.autoAdvance, canEdit) { edit(draft.copy(autoAdvance = it)) }
+        // Only where the theatre has it (lobby.nowPlaying, C-4.8); sent only when it changed.
+        draft.showNowPlaying?.let { on ->
+            SwitchRow("Show what's playing in the lobby (public screens only)", on, canEdit) { edit(draft.copy(showNowPlaying = it)) }
+        }
         Text("When someone is buffering", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
         RadioRow("Keep playing (they catch up)", !draft.waitForEveryone, canEdit) { edit(draft.copy(waitForEveryone = false)) }
         RadioRow("Wait for everyone", draft.waitForEveryone, canEdit) { edit(draft.copy(waitForEveryone = true)) }
@@ -118,9 +125,10 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit,
         }
         ErrorLine(state.actionError)
 
-        GroupHeading("Screen code")
-        Text(screen.code, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
-        if (state.can(Permissions.SCREEN_INVITE)) {
+        // The code and New code only for screen.invite holders (C-6.11, protocol §4.5): nobody else is shown the code.
+        if (canInvite) {
+            GroupHeading("Screen code")
+            Text(screen.code, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
             OutlinedButton(onClick = { confirmCode = true }) {
                 Icon(KinoIcons.refresh, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -141,10 +149,11 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit,
         Text(DiagReport.TEXT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = saveDiagnostics) { Text("Save diagnostics…") }
     }
-    if (confirmCode) {
+    // Losing screen.invite closes the confirmation too.
+    if (confirmCode && canInvite) {
         ConfirmDialog(
             title = "New code", text = "Make a new code? The old code and links stop working.", confirm = "New code", cancel = "Keep",
-            onConfirm = { p.regenerateCode(); confirmCode = false }, onDismiss = { confirmCode = false },
+            onConfirm = { if (state.can(Permissions.SCREEN_INVITE)) p.regenerateCode(); confirmCode = false }, onDismiss = { confirmCode = false },
         )
     }
     if (confirmClose) {

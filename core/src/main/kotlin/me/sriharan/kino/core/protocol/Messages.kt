@@ -15,6 +15,21 @@ import kotlinx.serialization.json.jsonPrimitive
 object ProtocolInfo {
     const val VERSION = 1
 
+    /**
+     * Additive theatre features (`features` in `/info` and `welcome`, protocol README "Features"): a feature is used
+     * only when the theatre lists it. Theatres from before 2026-12-09 send none.
+     */
+    object Features {
+        /** Change your display name while in a screen (C-3.2). */
+        const val NAME_SET = "name.set"
+
+        /** The "show what's playing in the lobby" screen setting and `nowPlaying` in `/lobby` (C-4.8). */
+        const val LOBBY_NOW_PLAYING = "lobby.nowPlaying"
+
+        /** Only `screen.invite` holders get the current code (C-6.11, protocol §4.5). */
+        const val INVITE_PERMISSION = "invite.permission"
+    }
+
     /** camelCase keys as sent; unknown keys ignored (forward compatible); nulls left out when writing. */
     @OptIn(ExperimentalSerializationApi::class)
     val json = Json {
@@ -99,6 +114,11 @@ data class ScreenInfo(
     val autoAdvance: Boolean = true,
     /** "keep" playing while someone buffers, or "wait" for everyone (spec §14.10). */
     val bufferingPolicy: String = "keep",
+    /**
+     * The lobby shows the current item's title (public screens only, C-4.8). Null on theatres without
+     * `lobby.nowPlaying`: the setting isn't offered there.
+     */
+    val showNowPlaying: Boolean? = null,
 ) {
     val isPrivate: Boolean get() = visibility == "private"
 }
@@ -118,6 +138,8 @@ data class Welcome(
     val subs: List<SubMeta> = emptyList(),
     val ready: ReadyCheck? = null,
     val hold: List<String>? = null,
+    /** Additive features of this theatre ([ProtocolInfo.Features]); empty on older theatres. */
+    val features: List<String> = emptyList(),
 )
 
 /** A ready check (spec §14.14). Answers are by viewer id. */
@@ -175,7 +197,16 @@ data class ServerError(val code: String, val message: String)
 // ---- HTTP API ---------------------------------------------------------------------------
 
 @Serializable
-data class TheatreInfo(val id: String, val name: String, val protocol: Int, val minProtocol: Int, val status: String, val time: Double)
+data class TheatreInfo(
+    val id: String,
+    val name: String,
+    val protocol: Int,
+    val minProtocol: Int,
+    val status: String,
+    val time: Double,
+    /** Additive features ([ProtocolInfo.Features]); empty on older theatres. */
+    val features: List<String> = emptyList(),
+)
 
 @Serializable
 data class CreateScreenRequest(
@@ -193,7 +224,16 @@ data class CreateScreenResponse(val theatre: String, val code: String, val scree
 data class ResolveResponse(val code: String, val screenId: String, val name: String, val visibility: String, val requiresPassword: Boolean)
 
 @Serializable
-data class LobbyScreen(val code: String, val name: String, val visibility: String, val viewers: Int, val maxViewers: Int, val host: String? = null)
+data class LobbyScreen(
+    val code: String,
+    val name: String,
+    val visibility: String,
+    val viewers: Int,
+    val maxViewers: Int,
+    val host: String? = null,
+    /** The current item's title while the host shows it (public screens only, C-4.8); null or absent otherwise. */
+    val nowPlaying: String? = null,
+)
 
 @Serializable
 data class LobbyResponse(val theatre: TheatreRef, val screens: List<LobbyScreen>)

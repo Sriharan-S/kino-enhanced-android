@@ -41,4 +41,27 @@ class ScreenSessionTest {
             ScreenConnection.encode("roles.update", data),
         )
     }
+
+    /** C-3.2: without `name.set` in the welcome (an older theatre, or not joined) nothing is sent and the name stays. */
+    @Test
+    fun set_name_needs_the_feature() = kotlinx.coroutines.runBlocking {
+        val s = ScreenSession(me.sriharan.kino.core.sync.SimPlayer())
+        org.junit.Assert.assertFalse(s.supports(me.sriharan.kino.core.protocol.ProtocolInfo.Features.NAME_SET))
+        org.junit.Assert.assertFalse(s.setName("Alice"))
+        org.junit.Assert.assertFalse(s.setName("   "))
+        assertEquals("", s.displayName)
+        org.junit.Assert.assertFalse(s.canInvite) // no self yet: no code shown
+        s.close()
+    }
+
+    /** C-19.1: the theatre's refusals in plain words (Windows' ErrorText tests). */
+    @Test
+    fun refusals_in_plain_words() {
+        assertEquals("Slow down a little.", ErrorText.describe("rate_limited", "slow down a little"))
+        assertEquals("Too many attempts. Try again in a minute.", ErrorText.describe("rate_limited", ""))
+        assertEquals("You don't have permission to do that (Send GIFs).", ErrorText.describe("forbidden", "you don't have permission: chat.gif"))
+        assertEquals("You don't have permission to do that.", ErrorText.describe("forbidden", "you don't have permission: future.thing"))
+        assertEquals("Name must be 1-32 characters.", ErrorText.describe("bad_request", "name must be 1-32 characters"))
+        assertEquals("bad_request", ErrorText.describe("bad_request", null))
+    }
 }

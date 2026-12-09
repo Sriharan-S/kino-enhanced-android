@@ -114,6 +114,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     val mapping by controller.mapping.collectAsStateWithLifecycle()
     val viewers by s.viewers.collectAsStateWithLifecycle()
     val self by s.self.collectAsStateWithLifecycle()
+    val features by s.features.collectAsStateWithLifecycle()
     val chat by s.chat.collectAsStateWithLifecycle()
     val status by s.status.collectAsStateWithLifecycle()
     val reconnecting by s.reconnecting.collectAsStateWithLifecycle()
@@ -212,7 +213,10 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
 
     var inviting by remember { mutableStateOf(false) }
     val theatreId = theatre?.id
-    if (inviting && theatreId != null) {
+    // Only screen.invite holders see the code (C-6.11, protocol §4.5): losing it closes the invite at once.
+    val canInvite = self?.can(Permissions.SCREEN_INVITE) == true
+    LaunchedEffect(canInvite) { if (!canInvite) inviting = false }
+    if (inviting && canInvite && theatreId != null) {
         val link = InviteLink(theatreId, code)
         val isPrivate = screen?.isPrivate == true
         val message = inviteMessage(link, isPrivate)
@@ -231,7 +235,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     }
 
     val state = ScreenUiState(
-        screenName = screen?.name ?: code,
+        screenName = screen?.name ?: "",
         theatreName = theatre?.name ?: "",
         code = code,
         item = item,
@@ -266,6 +270,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         hold = people.hold,
         theatreNowMs = people.theatreNowMs,
         actionError = people.error,
+        canRename = me.sriharan.kino.core.protocol.ProtocolInfo.Features.NAME_SET in features,
     )
     val m = controller.media
     ScreenUi(
@@ -287,7 +292,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 activity?.requestedOrientation =
                     if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             },
-            invite = { inviting = true },
+            invite = { if (canInvite) inviting = true },
+            rename = controller::rename,
             addLink = { addingLink = true },
             skip = controller::skip,
             saveDiagnostics = { saveDiag.launch(controller.diagnosticsFileName()) },

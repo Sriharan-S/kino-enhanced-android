@@ -35,6 +35,12 @@ import java.io.File
 interface SessionStarter {
     suspend fun join(found: ResolvedScreen, name: String, password: String?)
     suspend fun create(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String)
+
+    /**
+     * Already in that screen? Matched by the screen's id, never by code: the code a viewer without `screen.invite` has
+     * may be a retired one (C-6.11, protocol §4.5).
+     */
+    fun isIn(theatreId: String, screenId: String): Boolean = false
 }
 
 /** A private screen waiting for its password (wiki Reference-Lobby-and-Screens §9.2). */
@@ -169,6 +175,9 @@ class LobbyViewModel(
         _state.update { it.copy(name = prefs.displayName ?: "") }
     }
 
+    /** Back in the lobby: the name may have changed in the screen (Change name…, C-3.2). */
+    fun reloadName() = _state.update { it.copy(name = prefs.displayName ?: "") }
+
     fun dismissMessage() = _state.update { it.copy(message = null) }
 
     fun showMessage(text: String) = _state.update { it.copy(message = text) }
@@ -227,6 +236,8 @@ class LobbyViewModel(
 
     /** Public screens join straight away; private ones ask for the password, unless this device is a member (§9.5). */
     private suspend fun beginJoin(found: ResolvedScreen) {
+        // An invite to the screen you're in (opened from another app): stay, as Windows does, rather than rejoin.
+        if (starter.isIn(found.theatre.id, found.screen.screenId)) return
         if (!found.screen.requiresPassword) {
             join(found, null)
             return

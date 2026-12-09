@@ -12,6 +12,7 @@ import me.sriharan.kino.core.net.TheatreException
 import me.sriharan.kino.core.net.TheatreNetwork
 import me.sriharan.kino.core.protocol.CreateScreenRequest
 import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.core.protocol.ProtocolInfo
 import me.sriharan.kino.core.sync.SimPlayer
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -188,10 +189,11 @@ class LiveTheatreTest {
             // Settings and code changes reach everyone.
             host.updateSettings(name = "Renamed", maxViewers = 6)
             waitFor { viewer.screen.value?.name == "Renamed" && viewer.screen.value?.maxViewers == 6 }
-            val oldCode = viewer.code.value
+            val oldCode = host.code.value
             host.regenerateCode()
-            waitFor { viewer.code.value != oldCode }
+            waitFor { host.code.value != oldCode }
             assertNull(api.resolve(oldCode))
+            assertEquals(oldCode, viewer.code.value) // only screen.invite holders get the new code (protocol §4.5)
 
             host.kick(id)
             waitFor { closed != null }
@@ -355,6 +357,103 @@ class LiveTheatreTest {
         host.closeScreen()
         host.close()
         assertFalse(host.engine.enabled) // the player is no longer driven by a screen it left
+    }
+
+    @Test
+    fun a_new_name_reaches_everyone_and_survives_a_reconnect() = live {
+        val api = api()
+        val (host, created) = ScreenSession.create(api, identity("test-live-host"), SimPlayer(), CreateScreenRequest("Rename test", "public"), "Host")
+        closing(host)
+        val resolved = api.resolve(created.code)!!
+        val viewer = closing(ScreenSession.joinResolved(api, identity("test-live-viewer"), SimPlayer(), resolved, "Before"))
+        assertTrue(viewer.supports(ProtocolInfo.Features.NAME_SET))
+
+        assertTrue(viewer.setName("  After   now "))
+        assertEquals("After now", viewer.displayName)
+        waitFor { host.viewers.value.any { it.name == "After now" } }
+        waitFor { host.chat.value.any { it.isSystem && it.text?.contains("is now called") == true } }
+
+        // The reconnect's hello carries the new name, so it isn't set back.
+        var back = false
+        val events = launch(start = CoroutineStart.UNDISPATCHED) { viewer.events.collect { if (it == SessionEvent.Reconnected) back = true } }
+        try {
+            viewer.simulateNetworkDrop()
+            waitFor { back }
+            waitFor { viewer.self.value?.name == "After now" }
+            assertFalse(host.viewers.value.any { it.name == "Before" })
+        } finally {
+            events.cancel()
+        }
+        host.closeScreen()
+    }
+
+    @Test
+    fun only_invite_holders_get_a_new_code_and_the_others_still_reconnect() = live {
+        val api = api()
+        val (host, created) = ScreenSession.create(api, identity("test-live-host"), SimPlayer(), CreateScreenRequest("Invite test", "public"), "Host")
+        closing(host)
+        val resolved = api.resolve(created.code)!!
+        val viewer = closing(ScreenSession.joinResolved(api, identity("test-live-viewer"), SimPlayer(), resolved, "Viewer"))
+        assertTrue(host.canInvite)
+        assertFalse(viewer.canInvite) // the Viewer role has no screen.invite by default
+        assertTrue(viewer.supports(ProtocolInfo.Features.INVITE_PERMISSION))
+
+        host.regenerateCode()
+        waitFor { host.code.value != created.code }
+        delay(500)
+        assertEquals(created.code, viewer.code.value) // never sent the new code (protocol §4.5)
+
+        var back = false
+        val events = launch(start = CoroutineStart.UNDISPATCHED) { viewer.events.collect { if (it == SessionEvent.Reconnected) back = true } }
+        try {
+            viewer.simulateNetworkDrop() // reconnects with the retired code it has
+            waitFor { back }
+            assertEquals(created.code, viewer.code.value)
+        } finally {
+            events.cancel()
+        }
+
+        // Given screen.invite (a co-host), the viewer gets the current code at once.
+        host.setCoHost(viewer.self.value!!.id, true)
+        waitFor { viewer.canInvite && viewer.code.value == host.code.value }
+        host.closeScreen()
+    }
+
+    @Test
+    fun the_lobby_shows_what_is_playing_when_the_host_turns_it_on() = live {
+        val api = api()
+        val (host, created) = ScreenSession.create(api, identity("test-live-host"), SimPlayer(), CreateScreenRequest("Now playing test", "public"), "Host")
+        closing(host)
+        assertEquals(false, host.screen.value?.showNowPlaying) // offered (lobby.nowPlaying), off by default
+        host.loadLocal("Film night.mkv", 120.0)
+        waitFor { host.currentItem.value != null }
+
+        host.updateSettings(showNowPlaying = true)
+        waitFor { host.screen.value?.showNowPlaying == true }
+        var shown: String? = null
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (shown == null && System.nanoTime() < deadline) {
+            shown = api.lobby()?.screens?.firstOrNull { it.code == created.code }?.nowPlaying
+            if (shown == null) delay(250)
+        }
+        assertEquals("Film night.mkv", shown)
+        host.closeScreen()
+    }
+
+    @Test
+    fun a_member_joins_a_private_screen_again_without_the_password() = live {
+        val api = api()
+        val (host, created) = ScreenSession.create(api, identity("test-live-host"), SimPlayer(), CreateScreenRequest("Member test", "private", "letmein1"), "Host")
+        closing(host)
+        val resolved = api.resolve(created.code)!!
+        val viewerId = identity("test-live-viewer")
+        val first = ScreenSession.joinResolved(api, viewerId, SimPlayer(), resolved, "Viewer", "letmein1")
+        first.close() // left with "leave": no reconnect grace
+
+        // A later join (as from the lobby) without the password: members are let back in (C-6.8).
+        val again = closing(ScreenSession.joinResolved(api, viewerId, SimPlayer(), resolved, "Viewer", password = null))
+        assertEquals(2, again.viewers.value.size)
+        host.closeScreen()
     }
 
     private suspend fun waitFor(condition: () -> Boolean) {

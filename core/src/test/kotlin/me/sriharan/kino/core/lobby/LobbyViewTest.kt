@@ -90,6 +90,19 @@ class LobbyViewTest {
         assertEquals("timed out", st[1].failure)
         assertNull(st[1].pingMs)
     }
+
+    /** C-4.8: "Now playing: <title>" when the listing has one, and the search matches it. */
+    @Test
+    fun now_playing_shows_on_the_row_and_the_search_finds_it() {
+        val playing = LobbyEntry(aurora, s("EEEEEE", "Film club", 2).copy(nowPlaying = "The Third Man (1949).mkv"), 40.0)
+        val none = LobbyEntry(aurora, s("FFFFFF", "Quiet", 1).copy(nowPlaying = null), 40.0)
+        val blank = LobbyEntry(aurora, s("GGGGGG", "Blank", 1).copy(nowPlaying = "  "), 40.0)
+        assertEquals("Now playing: The Third Man (1949).mkv", playing.nowPlaying)
+        assertNull(none.nowPlaying)
+        assertNull(blank.nowPlaying)
+        val found = LobbyView.apply(listOf(playing, none, blank), LobbyQuery(search = "third man"))
+        assertEquals(listOf("EEEEEE"), found.map { it.screen.code })
+    }
 }
 
 class LobbyNetworkTest {

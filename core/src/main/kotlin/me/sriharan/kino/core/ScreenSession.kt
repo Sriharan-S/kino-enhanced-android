@@ -146,7 +146,13 @@ class ScreenSession(
     @Volatile
     var screenId: String = ""
         private set
+
+    /** The name sent in `hello` (joins and reconnects) and `name.set`. */
+    @Volatile
     private var name = ""
+
+    /** The name this session joins and reconnects with ([setName] changes it). */
+    val displayName: String get() = name
 
     val engine: SyncEngine = SyncEngine(player, { clock.theatreNowMs }, { clock.localNowMs }, this.settings).apply { enabled = false }
 
@@ -229,6 +235,20 @@ class ScreenSession(
 
     /** Convenience for enabling controls. The theatre enforces permissions regardless. */
     fun can(permission: String): Boolean = self.value?.can(permission) == true
+
+    private val _features = MutableStateFlow<List<String>>(emptyList())
+
+    /** Additive features of this screen's theatre (from the welcome; empty on older theatres). */
+    val features: StateFlow<List<String>> = _features.asStateFlow()
+
+    /** The theatre lists [feature] ([ProtocolInfo.Features]). */
+    fun supports(feature: String): Boolean = feature in _features.value
+
+    /**
+     * May this viewer see and share the code (C-6.11, protocol §4.5)? The same check whatever the theatre sends: older
+     * theatres send everyone the current code, but only `screen.invite` holders are shown it.
+     */
+    val canInvite: Boolean get() = can(me.sriharan.kino.core.protocol.Permissions.SCREEN_INVITE)
 
     private fun emit(event: SessionEvent) {
         _events.tryEmit(event)
@@ -328,6 +348,7 @@ class ScreenSession(
 
     private fun applyWelcome(w: Welcome, notify: Boolean) {
         joined = w
+        _features.value = w.features
         _screen.value = w.screen
         _code.value = w.screen.code
         _currentItem.value = w.item
@@ -431,6 +452,22 @@ class ScreenSession(
     suspend fun loadYouTube(url: String, name: String) =
         send("load", obj("kind" to "youtube", "name" to name, "duration" to null, "url" to url))
 
+    // ---- Display name (C-3.2) -------------------------------------------------------------------
+
+    /**
+     * Changes your name in the screen now, on theatres with `name.set` (C-3.2); later `hello`s (reconnects) carry it
+     * too. False when the theatre can't (the name then applies from the next join) or nothing is left of the name. An
+     * unchanged name isn't sent (the theatre would ignore it).
+     */
+    suspend fun setName(newName: String): Boolean {
+        val clean = cleanName(newName) ?: return false
+        if (!supports(ProtocolInfo.Features.NAME_SET)) return false
+        if (clean == name) return true
+        name = clean
+        send("name.set", obj("name" to clean))
+        return true
+    }
+
     // ---- Playlist (§13) ----------------------------------------------------------------------
 
     /** A playlist entry to add. Local files share only their name and duration, never the path. */
@@ -514,6 +551,8 @@ class ScreenSession(
     suspend fun updateSettings(
         name: String? = null, isPrivate: Boolean? = null, password: String? = null, hidden: Boolean? = null,
         maxViewers: Int? = null, showDevices: Boolean? = null,
+        /** Only where the theatre has `lobby.nowPlaying` ([ScreenInfo.showNowPlaying] not null), C-4.8. */
+        showNowPlaying: Boolean? = null,
     ) = send(
         "settings.update", obj(
             "name" to name,
@@ -522,6 +561,7 @@ class ScreenSession(
             "hidden" to hidden,
             "maxViewers" to maxViewers,
             "showDevices" to showDevices,
+            "showNowPlaying" to showNowPlaying,
         )
     )
 
@@ -855,6 +895,28 @@ class ScreenSession(
             val session = ScreenSession(player, localNow = localNow)
             session.joinOrDispose(api, identity, resolved.code, resolved.screenId, displayName, password, claim = null)
             return session
+        }
+
+        /** The theatre's longest display name (`LIMITS.displayName`). */
+        const val MAX_NAME_LENGTH = 32
+
+        /** JavaScript's `\s` (the theatre cleans names with it): ASCII white space and the Unicode spaces. */
+        private val WHITESPACE = Regex("[\\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
+        private val CONTROL = Regex("[\u0000-\u001f\u007f]")
+
+        /**
+         * A display name as the theatre keeps it (`cleanName` in theatre/src/protocol.ts; Windows' `CleanName`): control
+         * characters dropped, runs of white space made one space, trimmed, then cut to 32 characters (never inside a
+         * surrogate pair) and trimmed again. Null when nothing is left.
+         */
+        fun cleanName(raw: String?): String? {
+            if (raw == null) return null
+            var t = WHITESPACE.replace(CONTROL.replace(raw, ""), " ").trim()
+            if (t.length > MAX_NAME_LENGTH) {
+                val cut = if (Character.isHighSurrogate(t[MAX_NAME_LENGTH - 1])) MAX_NAME_LENGTH - 1 else MAX_NAME_LENGTH
+                t = t.substring(0, cut).trimEnd()
+            }
+            return t.ifEmpty { null }
         }
 
         /** Formats as .NET's "0", "0.0"… custom formats. */

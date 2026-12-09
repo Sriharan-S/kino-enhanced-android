@@ -76,7 +76,10 @@ fun KinoApp(app: KinoApplication, received: MutableStateFlow<Received?> = Mutabl
 
     // The update dialog offers itself only in the lobby (wiki Reference-Lobby-and-Screens §17).
     val inLobby = session == null
-    LaunchedEffect(inLobby) { updates.setInLobby(inLobby) }
+    LaunchedEffect(inLobby) {
+        updates.setInLobby(inLobby)
+        if (inLobby) lobby.reloadName() // Change name… in the screen saved a new one (C-3.2)
+    }
     // Back from Android's "Install unknown apps" page: the update carries on if it was allowed.
     LifecycleResumeEffect(updates) {
         updates.resumed()
@@ -148,6 +151,7 @@ fun KinoApp(app: KinoApplication, received: MutableStateFlow<Received?> = Mutabl
             cancel = updates::cancelDownload,
             openSettings = { openInstallSettings(context) },
             dismissNotice = updates::dismissNotice,
+            whatsNew = updates::whatsNew,
         ),
         AloneUiState(solo?.title, solo?.isFile == true),
         AloneActions(

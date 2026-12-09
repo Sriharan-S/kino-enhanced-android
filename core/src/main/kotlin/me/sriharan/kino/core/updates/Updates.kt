@@ -21,12 +21,18 @@ import java.io.IOException
 object Updates {
     const val ANDROID_REPOSITORY = "Sriharan-S/kino-enhanced-android"
 
+    /**
+     * Where people are sent for a release (Open download page, Get Kino, What's new without notes): Kino's own download
+     * page, on Android's section. Never github.com: downloads go through kino.sriharan.me (wiki
+     * Reference-Lobby-and-Screens §17). Release notes are shown in Kino itself.
+     */
+    const val DOWNLOAD_PAGE = "https://kino.sriharan.me/download#android"
+
     fun latestReleasePage(repository: String): String = "https://github.com/$repository/releases/latest"
 
-    /** The release page of one version's tag ("What's new" after an update). */
-    fun releasePage(repository: String, version: String): String = "https://github.com/$repository/releases/tag/v$version"
-
     private fun latestApi(repository: String): String = "https://api.github.com/repos/$repository/releases/latest"
+
+    private fun tagApi(repository: String, version: String): String = "https://api.github.com/repos/$repository/releases/tags/v$version"
 
     /** A file attached to a release (an APK, the checksums). */
     data class Asset(val name: String, val url: String, val size: Long)
@@ -64,13 +70,37 @@ object Updates {
         }
     }
 
-    internal fun parse(release: JsonElement, current: String, repository: String): Release? {
+    /**
+     * One version's stable release (its notes, for "What's new" after an update), or null: none, a draft or
+     * pre-release, or no answer. Never throws for network errors.
+     */
+    suspend fun release(http: OkHttpClient, repository: String, version: String, current: String = version): Release? {
+        return try {
+            val req = Request.Builder()
+                .url(tagApi(repository, version))
+                .header("User-Agent", "Kino/$current")
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            val res = http.fetch(req)
+            if (!res.isSuccessful) return null
+            parse(Json.parseToJsonElement(res.text), null, repository)?.takeIf { SemVer.compare(it.version, version) == 0 }
+        } catch (e: IOException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        } catch (e: IllegalStateException) {
+            null
+        }
+    }
+
+    /** A stable release from GitHub's JSON; with [current], only one newer than it. */
+    internal fun parse(release: JsonElement, current: String?, repository: String): Release? {
         val o = release as? JsonObject ?: throw IllegalArgumentException("not an object")
         if (o.bool("draft")) return null
         if (o.bool("prerelease")) return null
         val tag = o.string("tag_name")
         val url = o.string("html_url")
-        if (tag == null || SemVer.parse(tag) == null || SemVer.compare(tag, current) <= 0) return null
+        if (tag == null || SemVer.parse(tag) == null || (current != null && SemVer.compare(tag, current) <= 0)) return null
         val notes = o.string("body") ?: ""
         val assets = mutableListOf<Asset>()
         (o["assets"] as? JsonArray)?.forEach { a ->

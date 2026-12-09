@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.identity.Profiles
 
 /**
@@ -16,7 +17,7 @@ import me.sriharan.kino.core.identity.Profiles
 class LocalPrefs(context: Context, profile: String = Profiles.DEFAULT) {
     private val prefs: SharedPreferences = context.getSharedPreferences(Profiles.storeName("kino", profile), Context.MODE_PRIVATE)
 
-    /** Trimmed, at most 32 characters, or null for no name. */
+    /** Cleaned as the theatre cleans names (at most 32 characters), or null for no name. */
     var displayName: String?
         get() = prefs.getString(KEY_NAME, null)?.let(::cleanName)
         set(value) = prefs.edit { putString(KEY_NAME, value?.let(::cleanName)) }
@@ -40,10 +41,10 @@ class LocalPrefs(context: Context, profile: String = Profiles.DEFAULT) {
         private const val KEY_NAME = "displayName"
         private const val KEY_JOINED = "joinedScreens"
 
-        /** Trim; longer than 32 is cut to 32 and trimmed again; empty is no name. */
-        fun cleanName(raw: String): String? {
-            val t = raw.trim().take(MAX_NAME_LENGTH).trimEnd()
-            return t.ifEmpty { null }
-        }
+        /**
+         * As the theatre keeps a name ([ScreenSession.cleanName]: control characters dropped, runs of white space made
+         * one space, trimmed, cut to 32 and trimmed again), so the saved name is the one others see; empty is no name.
+         */
+        fun cleanName(raw: String): String? = ScreenSession.cleanName(raw)
     }
 }

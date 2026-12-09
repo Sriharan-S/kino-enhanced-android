@@ -40,4 +40,13 @@ class DiagReportTest {
         assertTrue(text.startsWith("# Kino for Android 0.2.0 (x)\n"))
         assertTrue(!text.contains("Asha"))
     }
+
+    /** C-6.11: the code only for screen.invite holders, "screen" for anyone else (as Windows). */
+    @Test
+    fun the_code_only_for_invite_holders() {
+        assertEquals("7K3QXM", DiagReport.codeFor(canInvite = true, code = "7K3QXM"))
+        assertEquals("screen", DiagReport.codeFor(canInvite = false, code = "7K3QXM"))
+        val at = LocalDateTime.of(2026, 12, 8, 21, 4, 5)
+        assertEquals("kino-diagnostics-screen-20261208-210405.txt", DiagReport.fileName(DiagReport.codeFor(false, "7K3QXM"), at))
+    }
 }

@@ -9,6 +9,7 @@ import me.sriharan.kino.core.protocol.ScreenInfo
 import me.sriharan.kino.core.protocol.ViewerInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -166,6 +167,21 @@ class PeopleTest {
         assertEquals(People.SettingsResult.Invalid("Max viewers must be 2 to 25."), change(d.copy(maxViewers = "")))
         assertEquals(People.SettingsResult.Invalid("Set a password to make the screen private."), change(d.copy(isPrivate = true)))
         assertEquals(People.SettingsResult.Invalid("The password can be at most 128 characters."), change(d.copy(isPrivate = true, password = "x".repeat(129))))
+    }
+
+    /** C-4.8: the switch only where the theatre has it (showNowPlaying present), sent only when it changed. */
+    @Test fun nowPlayingIsSentOnlyWhereOfferedAndChanged() {
+        val older = People.SettingsDraft.of(screen)
+        assertNull(older.showNowPlaying) // an older theatre: not offered
+        assertNull((change(older.copy(showNowPlaying = true)) as People.SettingsResult.Ok).change.showNowPlaying) // never sent
+
+        val offered = screen.copy(showNowPlaying = false)
+        val d = People.SettingsDraft.of(offered)
+        assertEquals(false, d.showNowPlaying)
+        assertTrue((change(d, offered) as People.SettingsResult.Ok).change.isEmpty)
+        val on = (change(d.copy(showNowPlaying = true), offered) as People.SettingsResult.Ok).change
+        assertEquals(People.SettingsChange(showNowPlaying = true), on)
+        assertTrue(on.hasScreenFields) // goes in settings.update
     }
 
     @Test fun settingsSendOnlyWhatChanged() {

@@ -12,6 +12,9 @@ data class LobbyEntry(val theatre: TheatreEntry, val screen: LobbyScreen, val pi
 
     /** Stable identity across refreshes: codes are unique within a theatre. */
     val key: String get() = "${theatre.id}/${screen.code}"
+
+    /** `Now playing: <title>` while the host shows it (public screens, C-4.8), else null. */
+    val nowPlaying: String? get() = screen.nowPlaying?.takeIf { it.isNotBlank() }?.let { "Now playing: $it" }
 }
 
 enum class LobbySort { VIEWERS, PING, NAME }
@@ -49,6 +52,7 @@ object LobbyView {
                 (search.isEmpty() ||
                     e.screen.name.contains(search, ignoreCase = true) ||
                     (e.screen.host?.contains(search, ignoreCase = true) ?: false) ||
+                    (e.screen.nowPlaying?.contains(search, ignoreCase = true) ?: false) || // C-4.8
                     e.screen.code.equals(search, ignoreCase = true))
         }
 

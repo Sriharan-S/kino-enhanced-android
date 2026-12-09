@@ -17,6 +17,12 @@ object DiagReport {
     /** `kino-diagnostics-{code or "none"}-{local yyyyMMdd-HHmmss}.txt` */
     fun fileName(code: String?, at: LocalDateTime): String = "kino-diagnostics-${code?.ifBlank { null } ?: "none"}-${stamp.format(at)}.txt"
 
+    /**
+     * The code for the file name and header: only for `screen.invite` holders (C-6.11, as Windows), else `screen`, so
+     * a saved log never shows someone the code they may not share.
+     */
+    fun codeFor(canInvite: Boolean, code: String): String = if (canInvite) code else "screen"
+
     /** The role in the header: host, acting host, viewer, or not in a screen. */
     fun role(inScreen: Boolean, isHost: Boolean, actingHost: Boolean): String = when {
         !inScreen -> "not in a screen"

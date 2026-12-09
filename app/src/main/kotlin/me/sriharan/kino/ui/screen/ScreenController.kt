@@ -301,6 +301,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     // ---- Joining and leaving (the lobby calls these) -------------------------------------------
 
+    override fun isIn(theatreId: String, screenId: String): Boolean =
+        _session.value?.screenId == screenId && _theatre.value?.id == theatreId
+
     override suspend fun join(found: ResolvedScreen, name: String, password: String?) {
         leave(sendReason = false)
         val s = ScreenSession.joinResolved(found.api, app.identity, playback, found.screen, name, password, localNow)
@@ -398,7 +401,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             // kicked, banned…) goes to the lobby instead.
             launch {
                 s.events.collect { e ->
-                    if (e is SessionEvent.Error && e.error.code !in SESSION_ENDING) showNotice(me.sriharan.kino.ui.sentence(e.error.message))
+                    if (e is SessionEvent.Error && e.error.code !in SESSION_ENDING) showNotice(me.sriharan.kino.ui.refusalText(e.error.code, e.error.message))
                 }
             }
             // YouTube (§14): the requested video is ready, reached its end or can't play here.
@@ -421,7 +424,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             launch {
                 combine(s.currentItem, s.screen, pausedFlow) { item, screen, paused -> Triple(item, screen, paused) }
                     .collect { (item, screen, paused) ->
-                        PlaybackService.update(app, item?.name ?: screen?.name ?: "Kino", "${screen?.name ?: s.code.value} · ${theatre.name}", !paused)
+                        PlaybackService.update(app, item?.name ?: screen?.name ?: "Kino", "${screen?.name ?: "Kino"} · ${theatre.name}", !paused)
                     }
             }
         }
@@ -781,10 +784,26 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         }
     }
 
+    // ---- Your name (C-3.2) -----------------------------------------------------------------------
+
+    /**
+     * Change name…'s Save: the name is this profile's from now on (as the lobby's name dialog saves it), and on theatres
+     * with `name.set` it changes in the screen at once; reconnects use it too. Otherwise it applies at the next join.
+     */
+    fun rename(name: String) {
+        val clean = ScreenSession.cleanName(name) ?: return
+        app.prefs.displayName = clean
+        val s = _session.value ?: return
+        viewModelScope.launch { runCatching { s.setName(clean) } }
+    }
+
     // ---- Diagnostics (wiki Reference-Subtitles-View-and-Storage §8) ---------------------------
 
     /** The name the save picker suggests. */
-    fun diagnosticsFileName(): String = DiagReport.fileName(_session.value?.code?.value, java.time.LocalDateTime.now())
+    fun diagnosticsFileName(): String = DiagReport.fileName(diagnosticsCode(), java.time.LocalDateTime.now())
+
+    /** The code only for screen.invite holders (C-6.11), as everywhere else: "screen" instead for anyone else. */
+    private fun diagnosticsCode(): String? = _session.value?.let { DiagReport.codeFor(it.canInvite, it.code.value) }
 
     /** Save diagnostics…: the log with Windows' header lines, written where the user chose. */
     fun saveDiagnostics(uri: Uri) {
@@ -795,7 +814,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 version = app.version,
                 device = "Android ${android.os.Build.VERSION.RELEASE}, API ${android.os.Build.VERSION.SDK_INT}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
                 webView = runCatching { androidx.webkit.WebViewCompat.getCurrentWebViewPackage(app)?.versionName }.getOrNull(),
-                code = s?.code?.value,
+                code = diagnosticsCode(),
                 theatre = _theatre.value?.name,
                 selfId = self?.id,
                 role = DiagReport.role(s != null, self?.isHost == true, self?.actingHost == true),

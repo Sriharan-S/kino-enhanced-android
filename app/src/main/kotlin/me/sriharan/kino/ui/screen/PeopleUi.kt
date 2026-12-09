@@ -71,6 +71,7 @@ import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.core.protocol.Role
 import me.sriharan.kino.core.protocol.ViewerInfo
 import me.sriharan.kino.ui.KinoIcons
+import me.sriharan.kino.ui.lobby.NameDialog
 import me.sriharan.kino.ui.theme.LocalKinoColors
 import kotlin.math.roundToInt
 
@@ -117,6 +118,9 @@ sealed interface PeopleOverlay {
     data class ConfirmBan(val id: String, val name: String) : PeopleOverlay
     data class ConfirmHost(val id: String, val name: String) : PeopleOverlay
     data class PlaylistItem(val id: String) : PeopleOverlay
+
+    /** Change name… (C-3.2): the lobby's name dialog. */
+    data object Rename : PeopleOverlay
 }
 
 @Stable
@@ -154,6 +158,11 @@ fun PeopleOverlayHost(state: ScreenUiState, actions: ScreenActions) {
         is PeopleOverlay.PlaylistItem -> {
             val item = state.playlist.firstOrNull { it.id == o.id }
             if (item == null) LaunchedEffect(o) { close() } else PlaylistItemSheet(state, item, actions, close)
+        }
+        PeopleOverlay.Rename -> {
+            val me = state.self
+            if (!state.canRename || me == null) LaunchedEffect(o) { close() }
+            else NameDialog(me.name, onSave = { name -> close(); actions.rename(name) }, onDismiss = close)
         }
     }
 }
@@ -246,10 +255,13 @@ fun PeopleList(state: ScreenUiState, actions: ScreenActions) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = actions.invite) {
-                    Icon(KinoIcons.invite, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Invite…")
+                // Only for screen.invite holders (C-6.11, protocol §4.5): nobody else is shown the code.
+                if (state.can(Permissions.SCREEN_INVITE)) {
+                    OutlinedButton(onClick = actions.invite) {
+                        Icon(KinoIcons.invite, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Invite…")
+                    }
                 }
                 if (state.can(Permissions.READY_CHECK)) {
                     OutlinedButton(onClick = actions.people.startReadyCheck, enabled = !readyOpen) {
@@ -268,7 +280,12 @@ fun PeopleList(state: ScreenUiState, actions: ScreenActions) {
             }
         }
         items(People.sorted(state.viewers, state.roles), key = { it.id }) { v ->
-            ViewerRow(v, state, onActions = { overlays.open = PeopleOverlay.Viewer(v.id) }.takeIf { People.actions(state.self, v, state.roles, state.coHosts).isNotEmpty() })
+            ViewerRow(
+                v, state,
+                onActions = { overlays.open = PeopleOverlay.Viewer(v.id) }.takeIf { People.actions(state.self, v, state.roles, state.coHosts).isNotEmpty() },
+                // Your own row, on theatres with name.set (C-3.2, the web's button).
+                onRename = { overlays.open = PeopleOverlay.Rename }.takeIf { state.canRename && v.id == state.selfId },
+            )
         }
         items(People.awayCoHosts(state.viewers, state.coHosts), key = { "away-${it.id}" }) { a ->
             AwayRow(a, state, onActions = { overlays.open = PeopleOverlay.Viewer(a.id, away = true) }.takeIf { state.self?.isHost == true })
@@ -278,7 +295,7 @@ fun PeopleList(state: ScreenUiState, actions: ScreenActions) {
 
 /** One viewer (§6.2): colour dot, device icon (C-10.3), name, chat-muted mark and badges; then status and ping. */
 @Composable
-fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?) {
+fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?, onRename: (() -> Unit)? = null) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
@@ -297,10 +314,24 @@ fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?) {
                 }
                 ViewerDetail(v, state.screen?.showDevices != false)
             }
+            if (onRename != null) RenameButton(onRename)
             if (onActions != null) {
                 IconButton(onClick = onActions) { Icon(KinoIcons.more, "Actions for ${v.name}") }
             }
         }
+    }
+}
+
+/** `Change name…` on your own row (C-3.2), with the web's tooltip `Change your name` on a long press. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenameButton(onClick: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text("Change your name") } },
+        state = rememberTooltipState(),
+    ) {
+        TextButton(onClick = onClick) { Text("Change name…") }
     }
 }
 

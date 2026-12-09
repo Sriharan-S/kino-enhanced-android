@@ -3,6 +3,33 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## Unreleased
+
+Change your name in a screen, the invite code only for those who may share it, what's playing in the lobby, double tap
+to seek, and update links that stay on Kino's site. Tested in CI (unit, screenshot and device tests on an emulator, live
+tests against a local theatre), not yet on a phone by hand.
+
+- **Change your name in a screen:** on theatres that support it, your own row in Viewers has **Change name…**. The new
+  name shows to everyone at once (the chat says so), is kept for this profile and is used when you reconnect. Changing
+  it too often says "Slow down a little.". Tested by unit, screenshot and live tests, not yet on a phone by hand.
+- **The invite code only for those who may share it:** Invite…, the screen code and New code now show only to people
+  with the permission to invite (the host, co-hosts, or a role that grants it), as on the web and Windows; losing it
+  closes the invite at once. Everyone else still reconnects as before. Saved diagnostics say "screen" instead of the
+  code for them. Opening an invite to the screen you are in keeps you in it. Tested by unit, screenshot and live tests,
+  not yet on a phone by hand.
+- **What's playing in the lobby:** hosts of public screens can turn on "Show what's playing in the lobby" in the
+  screen settings (on theatres that support it; off by default). Lobby rows then show "Now playing: <title>", and the
+  search finds it. Tested by unit, screenshot and live tests, not yet on a phone by hand.
+- **Double tap to seek:** a double tap on the left or right third of the video jumps 10 seconds back or forward (with
+  permission to seek); a double tap in the middle still switches fullscreen. Tested by unit and input tests, not yet on
+  a phone by hand.
+- **Updates stay on Kino's site:** "What's new" after an update shows the release notes in Kino, and "Open download
+  page" (it was "Open release page") opens kino.sriharan.me/download instead of GitHub. Tested by unit and screenshot
+  tests.
+- **Theatre refusals in plain words:** for example "You don't have permission to do that (Seek).".
+- **Contract tests:** every protocol example from the theatre is checked: each field a server example has must be one
+  Kino keeps, and every client message must be one Kino sends or is listed as not sent; in CI a missing folder fails.
+
 ## 0.4.0 — 2026-12-09
 
 Profiles, Open with and Share to Kino, subtitles next to the video, notices you can read, codecs named, update when a

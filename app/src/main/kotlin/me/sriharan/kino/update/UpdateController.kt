@@ -64,8 +64,8 @@ data class UpdateNotice(val kind: Kind, val title: String, val message: String, 
             override val label = "Update"
         }
 
-        /** "What's new": a release page. */
-        data class Open(val url: String) : Action {
+        /** "What's new" after an update: the release notes in Kino ([UpdateController.whatsNew]), else Kino's download page. */
+        data object WhatsNew : Action {
             override val label = "What's new"
         }
 
@@ -100,6 +100,9 @@ sealed interface UpdateDialog {
     data class Installing(override val version: String) : UpdateDialog
 
     data class Failed(override val version: String, val message: String, val page: String) : UpdateDialog
+
+    /** "What's new" after an update: this version's release notes, as plain text. */
+    data class Notes(override val version: String, val notes: String) : UpdateDialog
 }
 
 data class UpdateUiState(
@@ -138,6 +141,10 @@ class UpdateController(
     private var started = false
     private var download: Job? = null
 
+    /** This version's release notes (plain text) for "What's new" after an update, once fetched. */
+    @Volatile
+    private var whatsNewNotes: String? = null
+
     /** A theatre answered `update_required` (C-19.5): the card says so until Kino is updated or it is dismissed. */
     private var required = false
 
@@ -164,12 +171,24 @@ class UpdateController(
                 it.copy(
                     notice = UpdateNotice(
                         UpdateNotice.Kind.SUCCESS, "Kino updated to $current", "You had $last.",
-                        UpdateNotice.Action.Open(Updates.releasePage(repository, current)),
+                        UpdateNotice.Action.WhatsNew,
                     ),
                 )
             }
+            // The notes are shown in Kino ("What's new"), so nobody is sent to GitHub for them.
+            scope.launch { whatsNewNotes = Updates.release(http, repository, current)?.notes?.let(Updater::plainNotes)?.ifBlank { null } }
         }
         if (last != current) store.lastVersion = current
+    }
+
+    /**
+     * The card's "What's new": this version's release notes in a dialog, true; false when they aren't known (no answer
+     * from GitHub, or none written), and the caller opens [Updates.DOWNLOAD_PAGE] instead.
+     */
+    fun whatsNew(): Boolean {
+        val notes = whatsNewNotes ?: return false
+        if (_state.value.dialog == null) _state.update { it.copy(dialog = UpdateDialog.Notes(current, notes)) }
+        return true
     }
 
     /** The lobby's "Check for updates". */
@@ -231,14 +250,14 @@ class UpdateController(
         UpdateNotice.Kind.REQUIRED,
         "Update Kino to join",
         if (r != null) "That theatre needs a newer version than $current. Kino ${r.version} is ready to install." else "That theatre needs a newer version than $current.",
-        if (r != null) UpdateNotice.Action.Offer else UpdateNotice.Action.Download(DOWNLOAD_PAGE),
+        if (r != null) UpdateNotice.Action.Offer else UpdateNotice.Action.Download(Updates.DOWNLOAD_PAGE),
     )
 
     /** The lobby is (or isn't) on screen; the dialog offers itself only there. */
     fun setInLobby(lobby: Boolean) {
         inLobby = lobby
         if (lobby && required && release != null) offer() else if (lobby) maybeOffer()
-        else if (_state.value.dialog is UpdateDialog.Offer) _state.update { it.copy(dialog = null) } // an invite opened a screen
+        else if (_state.value.dialog.let { it is UpdateDialog.Offer || it is UpdateDialog.Notes }) _state.update { it.copy(dialog = null) } // an invite opened a screen
     }
 
     /** The automatic dialog: only in the lobby, not for a skipped version, once per version per launch. */
@@ -259,9 +278,9 @@ class UpdateController(
     private fun show(r: Updates.Release, manual: Boolean) {
         promptedVersion = r.version
         val cantUpdate = if (Updater.apkFor(r, platform.abis) == null || r.find(Updater.SUMS_NAME) == null) {
-            "This release has no file for this device; download it from the release page."
+            "This release has no file for this device; download it from Kino's download page."
         } else null
-        _state.update { it.copy(dialog = UpdateDialog.Offer(r.version, current, Updater.plainNotes(r.notes), r.page, manual, cantUpdate)) }
+        _state.update { it.copy(dialog = UpdateDialog.Offer(r.version, current, Updater.plainNotes(r.notes), Updates.DOWNLOAD_PAGE, manual, cantUpdate)) }
     }
 
     /** "Skip this version". */
@@ -354,7 +373,7 @@ class UpdateController(
     private fun fail(r: Updates.Release, error: String) {
         Diag.add("update", "failed: $error")
         updating = false
-        _state.update { it.copy(dialog = UpdateDialog.Failed(r.version, error, r.page)) }
+        _state.update { it.copy(dialog = UpdateDialog.Failed(r.version, error, Updates.DOWNLOAD_PAGE)) }
     }
 
     companion object {
@@ -362,6 +381,6 @@ class UpdateController(
         val CHECK_EVERY = 6.hours
 
         /** Kino's download page, opened on Android's section (downloads go through kino.sriharan.me, never GitHub). */
-        const val DOWNLOAD_PAGE = "https://kino.sriharan.me/download#android"
+        const val DOWNLOAD_PAGE = Updates.DOWNLOAD_PAGE
     }
 }

@@ -52,6 +52,25 @@ class UpdatesTest {
         assertNull(Updates.newerRelease(notFound, repo, "0.1.0")) // before the first release
     }
 
+    /** "What's new" after an update: one version's release by its tag, whether or not it is newer. */
+    @Test
+    fun one_versions_release_by_its_tag() = runBlocking {
+        var asked: okhttp3.Request? = null
+        val http = Stub.client {
+            asked = it.request()
+            it.json("""{"tag_name":"v0.1.0","html_url":"https://github.com/x/y/releases/tag/v0.1.0","body":"- notes"}""")
+        }
+        val r = Updates.release(http, repo, "0.1.0")
+        assertEquals("https://api.github.com/repos/Sriharan-S/kino-enhanced-android/releases/tags/v0.1.0", asked?.url.toString())
+        assertEquals("0.1.0", r?.version)
+        assertEquals("- notes", r?.notes)
+        assertNull(Updates.release(Stub.client { it.json("{}", 404) }, repo, "0.1.0"))
+        assertNull(Updates.release(Stub.client { throw IOException("offline") }, repo, "0.1.0"))
+        assertNull(Updates.release(Stub.client { it.json("""{"tag_name":"v0.2.0"}""") }, repo, "0.1.0")) // another version
+        assertNull(Updates.release(Stub.client { it.json("""{"tag_name":"v0.1.0","prerelease":true}""") }, repo, "0.1.0"))
+        assertEquals("https://kino.sriharan.me/download#android", Updates.DOWNLOAD_PAGE)
+    }
+
     /** Not in the Windows tests: the check asks this repository's latest release, as Kino. */
     @Test
     fun asks_the_repository_latest_release() = runBlocking {

@@ -1,5 +1,6 @@
 package me.sriharan.kino
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
@@ -124,5 +125,29 @@ class PlayerInputTest {
         compose.waitForIdle()
         assertEquals(emptyList<Double>(), seeks)
         assertEquals(emptyList<Double>(), absolute)
+    }
+
+    /** C-12.8, YouTube's thirds: a double tap on the left third seeks 10 s back, on the right third 10 s forward. */
+    @Test
+    fun a_double_tap_on_a_side_third_seeks_ten_seconds() {
+        show()
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(Offset(width * 0.1f, centerY)) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(Offset(width * 0.9f, centerY)) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertEquals(listOf(-10.0, 10.0), seeks)
+        assertEquals(0, fullscreens)
+        assertEquals(0, toggles)
+    }
+
+    @Test
+    fun without_playback_seek_a_side_double_tap_is_fullscreen() {
+        show(state(canSeek = false))
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(Offset(width * 0.1f, centerY)) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertEquals(emptyList<Double>(), seeks)
+        assertEquals(1, fullscreens)
     }
 }

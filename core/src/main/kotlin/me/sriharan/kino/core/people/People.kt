@@ -256,10 +256,13 @@ object People {
         val showDevices: Boolean,
         val autoAdvance: Boolean,
         val waitForEveryone: Boolean,
+        /** Show what's playing in the lobby (C-4.8); null where the theatre doesn't have it (not shown, never sent). */
+        val showNowPlaying: Boolean? = null,
     ) {
         companion object {
             fun of(s: ScreenInfo) = SettingsDraft(
                 s.name, s.isPrivate, "", s.hidden, s.maxViewers.toString(), s.showDevices, s.autoAdvance, s.bufferingPolicy == "wait",
+                s.showNowPlaying,
             )
         }
     }
@@ -276,13 +279,16 @@ object People {
         val maxViewers: Int? = null,
         val showDevices: Boolean? = null,
         val autoAdvance: Boolean? = null,
+        /** Only where the theatre has `lobby.nowPlaying`, and only when it changed (C-4.8). */
+        val showNowPlaying: Boolean? = null,
         val waitForEveryone: Boolean? = null,
     ) {
         val isEmpty: Boolean get() = this == SettingsChange()
 
         /** Anything for `settings.update` itself (auto-advance and buffering go as their own messages, as Windows). */
         val hasScreenFields: Boolean
-            get() = name != null || isPrivate != null || password != null || hidden != null || maxViewers != null || showDevices != null
+            get() = name != null || isPrivate != null || password != null || hidden != null || maxViewers != null || showDevices != null ||
+                showNowPlaying != null
     }
 
     sealed interface SettingsResult {
@@ -307,6 +313,7 @@ object People {
                 hidden = hidden.takeIf { it != screen.hidden },
                 maxViewers = max.takeIf { it != screen.maxViewers },
                 showDevices = d.showDevices.takeIf { it != screen.showDevices },
+                showNowPlaying = screen.showNowPlaying?.let { now -> d.showNowPlaying?.takeIf { it != now } },
                 autoAdvance = d.autoAdvance.takeIf { it != screen.autoAdvance },
                 waitForEveryone = d.waitForEveryone.takeIf { it != (screen.bufferingPolicy == "wait") },
             ),

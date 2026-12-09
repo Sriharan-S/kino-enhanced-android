@@ -65,13 +65,14 @@ class UpdateControllerTest {
                    {"name":"SHA256SUMS.txt","browser_download_url":"${base}SHA256SUMS.txt","size":100}]}
     """.trimIndent()
 
-    /** GitHub: the latest release, its checksums and its APK. [latest] null is offline. */
-    private fun github(latest: String? = releaseJson(), sums: String = "$sha  $apk\n"): OkHttpClient =
+    /** GitHub: the latest release, one tag's release ([tagged]), its checksums and its APK. [latest] null is offline. */
+    private fun github(latest: String? = releaseJson(), sums: String = "$sha  $apk\n", tagged: String? = null): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val path = chain.request().url.encodedPath
             if (latest == null) throw IOException("offline")
             val body = when {
                 path.endsWith("/releases/latest") -> latest.toByteArray()
+                path.contains("/releases/tags/") -> (tagged ?: "{}").toByteArray()
                 path.endsWith("SHA256SUMS.txt") -> sums.toByteArray()
                 else -> payload
             }
@@ -196,7 +197,8 @@ class UpdateControllerTest {
         val notice = c.state.value.notice!!
         assertEquals("Kino updated to 0.1.0", notice.title)
         assertEquals("You had 0.0.9.", notice.message)
-        assertEquals(UpdateNotice.Action.Open("https://github.com/Sriharan-S/kino-enhanced-android/releases/tag/v0.1.0"), notice.action)
+        assertEquals(UpdateNotice.Action.WhatsNew, notice.action)
+        assertFalse(c.whatsNew()) // offline: no notes, so the card opens Kino's download page
         assertEquals("0.1.0", store.lastVersion)
 
         val again = controller(http = github(latest = null), store = store)
@@ -206,6 +208,21 @@ class UpdateControllerTest {
         val firstRun = Store(lastVersion = null)
         controller(http = github(latest = null), store = firstRun).start(firstDelay = 1.hours)
         assertEquals("0.1.0", firstRun.lastVersion)
+    }
+
+    /** What's new after an update shows this version's notes in Kino (fetched by its tag), not a GitHub page. */
+    @Test
+    fun whats_new_shows_the_release_notes_in_kino() = test {
+        val tagged = """{"tag_name":"v0.1.0","html_url":"https://github.com/x/y/releases/tag/v0.1.0","draft":false,"prerelease":false,
+            "body":"## 0.1.0\n- **Profiles** on one phone"}"""
+        val c = controller(http = github(latest = releaseJson("v0.1.0"), tagged = tagged), store = Store(lastVersion = "0.0.9"))
+        c.start(firstDelay = 1.hours)
+        withTimeout(5_000) { while (!c.whatsNew()) kotlinx.coroutines.delay(10) }
+        val notes = c.state.value.dialog as UpdateDialog.Notes
+        assertEquals("0.1.0", notes.version)
+        assertTrue(notes.notes, notes.notes.contains("• Profiles on one phone"))
+        c.closeDialog()
+        assertNull(c.state.value.dialog)
     }
 
     @Test
@@ -254,7 +271,7 @@ class UpdateControllerTest {
         c.installFinished(InstallOutcome.Failed("Android blocked the update."))
         val failed = c.state.value.dialog as UpdateDialog.Failed
         assertEquals("Android blocked the update.", failed.message)
-        assertEquals("https://github.com/Sriharan-S/kino-enhanced-android/releases/tag/v0.2.0", failed.page)
+        assertEquals("https://kino.sriharan.me/download#android", failed.page) // Kino's site, never GitHub
     }
 
     @Test
@@ -289,13 +306,14 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun a_device_without_a_file_in_the_release_is_sent_to_the_release_page() = test {
+    fun a_device_without_a_file_in_the_release_is_sent_to_the_download_page() = test {
         val platform = Platform(abis = listOf("x86_64", "x86"))
         val c = controller(platform = platform)
         c.setInLobby(true)
         c.begin()
         val offer = c.state.until { it.dialog is UpdateDialog.Offer }.dialog as UpdateDialog.Offer
-        assertEquals("This release has no file for this device; download it from the release page.", offer.cantUpdate)
+        assertEquals("This release has no file for this device; download it from Kino's download page.", offer.cantUpdate)
+        assertEquals("https://kino.sriharan.me/download#android", offer.page)
         c.updateNow()
         assertEquals(offer, c.state.value.dialog) // nothing to download
     }

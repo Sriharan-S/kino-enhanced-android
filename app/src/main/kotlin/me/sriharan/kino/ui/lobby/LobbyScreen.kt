@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -377,6 +378,14 @@ private fun ScreenRow(e: LobbyEntry, onClick: () -> Unit) {
                 }
                 val parts = listOfNotNull(e.screen.host?.let { "Hosted by $it" }, e.theatre.name, e.pingMs?.let { "${it.roundToInt()} ms" })
                 Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // What's playing, while the host shows it (public screens, C-4.8): one line; TalkBack reads the whole title.
+                e.nowPlaying?.let { line ->
+                    Text(
+                        line, Modifier.testTag("now-playing"),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {

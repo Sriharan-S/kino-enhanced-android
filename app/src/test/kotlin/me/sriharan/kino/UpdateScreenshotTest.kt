@@ -43,7 +43,7 @@ class UpdateScreenshotTest {
         name = "Sam",
     )
     private val actions = LobbyActions({}, {}, {}, {}, {}, {}, {}, {}, {})
-    private val page = "https://github.com/Sriharan-S/kino-enhanced-android/releases/tag/v0.2.0"
+    private val page = "https://kino.sriharan.me/download#android"
     private val notes = Updater.plainNotes(
         """
         ## 0.2.0 (2026-12-20)
@@ -77,8 +77,11 @@ class UpdateScreenshotTest {
 
     @Test fun offerNoFile() = dialogShot(
         "update-offer-no-file-dark",
-        UpdateDialog.Offer("0.2.0", "0.1.0", "", page, manual = true, cantUpdate = "This release has no file for this device; download it from the release page."),
+        UpdateDialog.Offer("0.2.0", "0.1.0", "", page, manual = true, cantUpdate = "This release has no file for this device; download it from Kino's download page."),
     )
+
+    /** What's new after an update: the notes in Kino. */
+    @Test fun notes() = dialogShot("update-notes-dark", UpdateDialog.Notes("0.2.0", notes))
 
     @Test fun permission() = dialogShot("update-permission-dark", UpdateDialog.Permission("0.2.0"))
 
@@ -102,7 +105,7 @@ class UpdateScreenshotTest {
 
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun lobbyUpdated() {
-        val updated = UpdateNotice(UpdateNotice.Kind.SUCCESS, "Kino updated to 0.2.0", "You had 0.1.0.", UpdateNotice.Action.Open(page))
+        val updated = UpdateNotice(UpdateNotice.Kind.SUCCESS, "Kino updated to 0.2.0", "You had 0.1.0.", UpdateNotice.Action.WhatsNew)
         compose.setContent {
             KinoTheme(dark = false) { LobbyScreen(lobby, actions, UpdateUiState(current = "0.2.0", notice = updated), UpdateActions()) }
         }

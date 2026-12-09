@@ -10,7 +10,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import me.sriharan.kino.core.identity.DeviceIdentity
 import me.sriharan.kino.core.net.ScreenConnection
+import kotlinx.serialization.json.encodeToJsonElement
+import me.sriharan.kino.core.protocol.LobbyResponse
 import me.sriharan.kino.core.protocol.Permissions
+import me.sriharan.kino.core.protocol.TheatreInfo
 import me.sriharan.kino.core.protocol.ProtocolInfo
 import me.sriharan.kino.core.protocol.Role
 import me.sriharan.kino.core.protocol.ServerMessage
@@ -20,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -42,14 +46,82 @@ class ProtocolTest {
             return listOf("kino", "kino-enhanced").map { File(parent, "$it/protocol") }.firstOrNull { it.isDirectory }
         }
 
-        /** Needs the main repo's protocol examples: skipped (not passed) when they can't be found. */
+        /**
+         * In CI (the `CI` variable, set by GitHub Actions) or with KINO_PROTOCOL_DIR set, the examples are required: a
+         * missing folder fails the contract tests instead of skipping them (as Windows' ContractFact).
+         */
+        val examplesRequired: Boolean
+            get() = !System.getenv("CI").isNullOrBlank() || !System.getenv("KINO_PROTOCOL_DIR").isNullOrBlank()
+
+        /**
+         * Needs the main repo's protocol examples. On a developer's machine without them the test is skipped (not
+         * passed); in CI or with KINO_PROTOCOL_DIR it fails.
+         */
         fun examples(side: String): File {
             val dir = protocolDir()?.let { File(it, "examples/$side") }
-            assumeTrue(
-                "The protocol examples weren't found: check out kino next to this repo, or set KINO_PROTOCOL_DIR.",
-                dir != null && dir.isDirectory,
-            )
+            val found = dir != null && dir.isDirectory
+            if (!found && examplesRequired) fail("The protocol's $side examples weren't found (${dir ?: "no KINO_PROTOCOL_DIR and no sibling kino checkout"}).")
+            assumeTrue("The protocol examples weren't found: check out kino next to this repo, or set KINO_PROTOCOL_DIR.", found)
             return dir!!
+        }
+
+        /** Client messages Android doesn't send, and why (as Windows' and the web's contract tests list them). */
+        val NOT_SENT = mapOf(
+            "buffering" to "the older form of status; Android sends status: buffering",
+            "reanchor" to "the theatre ignores it since one timeline (C-11.15); nobody re-anchors",
+        )
+
+        /** This repo's root (where settings.gradle.kts is). */
+        private fun repoRoot(): File? {
+            var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+            while (dir != null && !File(dir, "settings.gradle.kts").exists()) dir = dir.parentFile
+            return dir
+        }
+
+        /**
+         * Every key the example has (with a value) is one the parsed message has again when written out, at every
+         * level: a field Android's types don't know would be dropped, and fail here.
+         */
+        fun assertUnderstood(where: String, example: JsonElement, parsed: JsonElement?) {
+            when (example) {
+                is JsonObject -> {
+                    assertTrue("$where: expected an object", parsed is JsonObject)
+                    for ((k, v) in example) {
+                        if (v is JsonNull) continue
+                        val back = (parsed as JsonObject)[k]
+                        assertTrue("$where.$k isn't understood by Android's types", back != null)
+                        assertUnderstood("$where.$k", v, back)
+                    }
+                }
+                is JsonArray -> {
+                    assertTrue("$where: expected an array", parsed is JsonArray)
+                    example.forEachIndexed { i, v -> assertUnderstood("$where[$i]", v, (parsed as JsonArray).getOrNull(i)) }
+                }
+                else -> Unit
+            }
+        }
+
+        /** A parsed message's data written back out, for [assertUnderstood]. */
+        fun dataOf(msg: ServerMessage): JsonElement? {
+            val j = ProtocolInfo.json
+            return when (msg) {
+                is ServerMessage.WelcomeMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.PongMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.AnchorMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.ItemMsg -> msg.data?.let { j.encodeToJsonElement(it) } ?: JsonNull
+                is ServerMessage.ViewersMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.RolesMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.CoHostsMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.ScreenMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.PlaylistMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.ChatMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.ReactMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.SubsMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.ReadyMsg -> msg.data?.let { j.encodeToJsonElement(it) } ?: JsonNull
+                is ServerMessage.HoldMsg -> msg.data?.let { j.encodeToJsonElement(it) } ?: JsonNull
+                is ServerMessage.ErrorMsg -> j.encodeToJsonElement(msg.data)
+                is ServerMessage.Unknown -> null
+            }
         }
 
         private fun withoutNulls(e: JsonElement): JsonElement = when (e) {
@@ -59,6 +131,7 @@ class ProtocolTest {
         }
     }
 
+    /** Every server example parses as its type, and every field in it is one Android's types keep (C-2.3). */
     @Test
     fun parses_all_canonical_server_examples() {
         val files = examples("server").listFiles { f -> f.extension == "json" }!!
@@ -66,7 +139,90 @@ class ProtocolTest {
         for (f in files) {
             val msg = ServerMessage.parse(f.readText())
             assertFalse(f.name, msg is ServerMessage.Unknown)
+            val example = ProtocolInfo.json.parseToJsonElement(f.readText()).jsonObject
+            assertEquals(f.name, f.name.removeSuffix(".json"), example["type"]!!.jsonPrimitive.content)
+            assertUnderstood(f.name.removeSuffix(".json"), example["data"] ?: JsonNull, dataOf(msg))
         }
+    }
+
+    /**
+     * Every client message in the spec is one Android sends (found in ScreenSession.kt as `send("type"`), or is listed
+     * in [NOT_SENT]; nothing listed there is sent; and nothing is sent that has no example (C-2.3, as Windows).
+     */
+    @Test
+    fun sends_every_client_message_in_the_spec() {
+        val root = repoRoot()
+        assertTrue("this repo's root wasn't found", root != null)
+        val source = File(root, "core/src/main/kotlin/me/sriharan/kino/core/ScreenSession.kt").readText()
+        val sent = Regex("""send\(\s*"([a-z.]+)"""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue("no sends found in ScreenSession.kt", sent.size > 10)
+
+        val types = examples("client").listFiles { f -> f.extension == "json" }!!.map { f ->
+            val example = ProtocolInfo.json.parseToJsonElement(f.readText()).jsonObject
+            val type = example["type"]!!.jsonPrimitive.content
+            assertEquals(f.name, f.name.removeSuffix(".json"), type)
+            example["data"]?.let { assertTrue("${f.name}: data must be an object", it is JsonObject) }
+            type
+        }.toSet()
+        assertEquals("client messages in the spec that Android neither sends nor lists as not sent", emptyList<String>(), types.filter { it !in sent && it !in NOT_SENT }.sorted())
+        assertEquals("listed as not sent, but sent", emptyList<String>(), NOT_SENT.keys.filter { it in sent }.sorted())
+        assertEquals("sent, but not in the spec", emptyList<String>(), sent.filter { it !in types }.sorted())
+    }
+
+    @Test
+    fun features_and_now_playing_parse_and_default_on_older_theatres() {
+        val w = (ServerMessage.parse(
+            """
+            {"type":"welcome","data":{"self":{"id":"a","name":"Al","device":"windows","isHost":true,"rtt":null,"buffering":false},
+             "screen":{"code":"7K3QXM","name":"M","visibility":"public","maxViewers":10,"showDevices":true,"showNowPlaying":false},
+             "viewers":[],"item":null,"anchor":{"itemId":null,"state":"paused","position":0,"rate":1,"at":5,"seq":0},"serverTime":9,
+             "features":["name.set","lobby.nowPlaying","invite.permission"]}}
+            """,
+        ) as ServerMessage.WelcomeMsg).data
+        assertTrue(ProtocolInfo.Features.NAME_SET in w.features)
+        assertTrue(ProtocolInfo.Features.INVITE_PERMISSION in w.features)
+        assertEquals(false, w.screen.showNowPlaying)
+
+        // An older theatre: no features, no showNowPlaying (the setting isn't offered).
+        val old = (ServerMessage.parse(
+            """
+            {"type":"welcome","data":{"self":{"id":"a","name":"Al","device":"windows","isHost":true,"rtt":null,"buffering":false},
+             "screen":{"code":"7K3QXM","name":"M","visibility":"public","maxViewers":10,"showDevices":true},
+             "viewers":[],"item":null,"anchor":{"itemId":null,"state":"paused","position":0,"rate":1,"at":5,"seq":0},"serverTime":9}}
+            """,
+        ) as ServerMessage.WelcomeMsg).data
+        assertTrue(old.features.isEmpty())
+        assertNull(old.screen.showNowPlaying)
+
+        val info = ProtocolInfo.json.decodeFromString<TheatreInfo>("""{"id":"a","name":"A","protocol":1,"minProtocol":1,"status":"ok","time":1,"features":["name.set"]}""")
+        assertEquals(listOf("name.set"), info.features)
+        val oldInfo = ProtocolInfo.json.decodeFromString<TheatreInfo>("""{"id":"a","name":"A","protocol":1,"minProtocol":1,"status":"ok","time":1}""")
+        assertTrue(oldInfo.features.isEmpty())
+
+        val lobby = ProtocolInfo.json.decodeFromString<LobbyResponse>(
+            """{"theatre":{"id":"a","name":"A"},"screens":[{"code":"7K3QXM","name":"M","visibility":"public","viewers":1,"maxViewers":10,"host":"Al","nowPlaying":"Film.mkv"},
+               {"code":"Q2W8ZR","name":"N","visibility":"private","viewers":1,"maxViewers":10,"host":"Bo","nowPlaying":null},
+               {"code":"M4P9TA","name":"O","visibility":"public","viewers":1,"maxViewers":10,"host":"Cy"}]}""",
+        )
+        assertEquals(listOf("Film.mkv", null, null), lobby.screens.map { it.nowPlaying })
+    }
+
+    /** The theatre's `cleanName` (protocol.ts), as Windows' tests check it. */
+    @Test
+    fun names_are_cleaned_as_the_theatre_does() {
+        val cases = listOf(
+            "  Al   Smith " to "Al Smith",
+            "a\tb\nc" to "abc", // control characters go first, as on the theatre
+            "x\u0007y" to "xy",
+            "a\u00a0\u2003b" to "a b", // JavaScript's \s covers the Unicode spaces
+            "   " to null,
+            "" to null,
+            "0123456789012345678901234567890123456789" to "01234567890123456789012345678901",
+            "0123456789012345678901234567890 x" to "0123456789012345678901234567890", // cut, then trimmed again
+            ("a".repeat(31) + "😀") to "a".repeat(31), // never half a surrogate pair
+        )
+        for ((raw, expected) in cases) assertEquals(raw, expected, ScreenSession.cleanName(raw))
+        assertNull(ScreenSession.cleanName(null))
     }
 
     /**

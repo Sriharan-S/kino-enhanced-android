@@ -92,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import me.sriharan.kino.core.media.VideoTaps
 import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.RelativeSeek
 import me.sriharan.kino.core.media.Shortcut
@@ -161,6 +162,8 @@ data class ScreenUiState(
     val theatreNowMs: Double = 0.0,
     /** A refused people or settings action's reason, until dismissed. */
     val actionError: String? = null,
+    /** The theatre has `name.set` (C-3.2): your own Viewers row offers Change name…. */
+    val canRename: Boolean = false,
 )
 
 class ScreenActions(
@@ -189,6 +192,8 @@ class ScreenActions(
     val matchFiles: () -> Unit = {},
     val matchFolder: () -> Unit = {},
     val invite: () -> Unit = {},
+    /** Change name…'s Save (C-3.2): keeps the name for this profile and sends `name.set`. */
+    val rename: (String) -> Unit = {},
     val chat: ChatActions = ChatActions(),
     val media: MediaActions = MediaActions(),
     val people: PeopleActions = PeopleActions(),
@@ -240,8 +245,9 @@ private fun shortcut(s: Shortcut, repeat: Boolean, state: ScreenUiState, actions
 
 /**
  * Taps on the video (wiki Reference-Player-Layout §12, as a click on Windows and the web): one tap plays or pauses for
- * everyone (with `playback.toggle`) once no second tap follows; a double tap toggles fullscreen and doesn't play or
- * pause. Buttons and overlays over the video keep their own taps.
+ * everyone (with `playback.toggle`) once no second tap follows; a double tap on the left or right third seeks 10 s back
+ * or forward (with `playback.seek`, C-12.8, [VideoTaps]), elsewhere it toggles fullscreen; neither plays or pauses.
+ * Buttons and overlays over the video keep their own taps.
  */
 @Composable
 private fun Modifier.videoTaps(state: ScreenUiState, actions: ScreenActions, onAnyTap: () -> Boolean = { true }): Modifier {
@@ -251,7 +257,12 @@ private fun Modifier.videoTaps(state: ScreenUiState, actions: ScreenActions, onA
     return pointerInput(Unit) {
         detectTapGestures(
             onTap = { if (gate() && current.canToggle && current.item != null) act.togglePlay() },
-            onDoubleTap = { gate(); act.toggleFullscreen() },
+            onDoubleTap = { at ->
+                gate()
+                val tap = VideoTaps.doubleTap(at.x, size.width.toFloat(), current.canSeek, current.item != null)
+                val seek = VideoTaps.seekOf(tap)
+                if (seek != null) act.seekBy(seek) else act.toggleFullscreen()
+            },
         )
     }
 }

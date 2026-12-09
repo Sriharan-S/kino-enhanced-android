@@ -24,3 +24,6 @@ fun sentence(text: String): String {
     val s = t[0].uppercaseChar() + t.substring(1)
     return if (s.last() in ".!?)") s else "$s."
 }
+
+/** A theatre's refusal in a screen as a notice (C-19.1): `rate_limited` → "Slow down a little.", permissions named. */
+fun refusalText(code: String?, message: String?): String = me.sriharan.kino.core.ErrorText.describe(code, message)
