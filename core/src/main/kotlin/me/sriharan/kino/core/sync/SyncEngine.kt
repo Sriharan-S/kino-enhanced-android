@@ -11,7 +11,7 @@ import kotlin.time.DurationUnit
 
 /** What the sync engine needs from a media player. Implementations must be thread-safe. */
 interface Playback {
-    /** Current position in seconds, or null when nothing is loaded. */
+    /** Current position in seconds, or null when nothing is loaded (NaN counts as null). */
     val position: Double?
 
     /** Length of the loaded file in seconds, or null if unknown. */
@@ -129,13 +129,18 @@ class SyncEngine(
         }
     }
 
+    /**
+     * [dtSeconds] is clamped to 0–1 s (a negative or non-finite one counts as 0), as the session already passes it
+     * (shared sync vector engine/dt-range).
+     */
     fun tick(dtSeconds: Double) {
-        synchronized(gate) { if (enabled) status = step(dtSeconds) }
+        val dt = if (dtSeconds.isFinite()) dtSeconds.coerceIn(0.0, 1.0) else 0.0
+        synchronized(gate) { if (enabled) status = step(dt) }
     }
 
     private fun step(dt: Double): SyncStatus {
         val a = anchorValue
-        val posOrNull = player.position
+        val posOrNull = player.position?.takeIf { it.isFinite() } // NaN counts as no position
         if (a == null) return SyncStatus(SyncZone.Idle, 0.0, appliedSpeed, seekLatency)
         if (requireLoadedItem && a.itemId != loadedItemId) {
             if (posOrNull != null && !player.isPaused) player.setPaused(true) // don't play the previous file
