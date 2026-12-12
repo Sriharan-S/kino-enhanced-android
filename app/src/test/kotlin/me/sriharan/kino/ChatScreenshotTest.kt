@@ -9,7 +9,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -40,6 +42,8 @@ import me.sriharan.kino.ui.screen.ScreenUi
 import me.sriharan.kino.ui.screen.ScreenUiState
 import me.sriharan.kino.ui.theme.KinoTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import me.sriharan.kino.core.NoticeStack
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -180,6 +184,58 @@ class ChatScreenshotTest {
 
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun popupsFullscreen() = overlayShot("chat-popups-fullscreen-dark", chat(overVideo).copy(fullscreen = true), tab = 2)
+
+    /** The ring at its first peak (0.4 s, full opacity), the bars hidden: the outline and ring in each sender's colour. */
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun popupsFullscreenRing() {
+        compose.mainClock.autoAdvance = false
+        setScreen(chat(overVideo.copy(reactions = emptyList())).copy(fullscreen = true, playing = false), tab = 2)
+        compose.mainClock.advanceTimeBy(400)
+        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-ring-dark.png")
+        compose.mainClock.advanceTimeBy(2000) // the ring has faded: the outline stays
+        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-outline-dark.png")
+    }
+
+    /** Bottom right, right-aligned, 16 dp from the video's right edge, newest at the bottom (owner request 2026-12-12). */
+    @Test fun popupsSitAtTheBottomRight() {
+        compose.mainClock.autoAdvance = false
+        setScreen(chat(overVideo.copy(reactions = emptyList())), tab = 1)
+        compose.mainClock.advanceTimeBy(100)
+        val video = compose.onNodeWithTag("video").getBoundsInRoot()
+        val newest = compose.onNodeWithContentDescription("Lee: ok").getBoundsInRoot()
+        val oldest = compose.onNodeWithContentDescription("Asha: Pause for a sec, the pizza is here! Back in two minutes, don't spoil it").getBoundsInRoot()
+        assertEquals(16f, (video.right - newest.right).value, 0.6f)
+        assertEquals(16f, (video.bottom - newest.bottom).value, 0.6f)
+        assertEquals(newest.right.value, oldest.right.value, 0.6f) // right-aligned
+        assertTrue(oldest.bottom <= newest.top) // newest at the bottom
+    }
+
+    /** In fullscreen the notices stack above the pop-ups in the same corner and never overlap them. */
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun fullscreenNoticesGoBesideTallPopups() {
+        compose.mainClock.autoAdvance = false
+        val notices = listOf(NoticeStack.Notice(1, "Added 3; 1 already on the playlist.", sticky = false, shownAt = 0))
+        setScreen(chat(overVideo.copy(reactions = emptyList(), pops = overVideo.pops.drop(1))).copy(fullscreen = true, playing = false, notices = notices), tab = 2)
+        compose.mainClock.advanceTimeBy(400)
+        val notice = compose.onNodeWithText("Added 3; 1 already on the playlist.").getBoundsInRoot()
+        val topPop = compose.onNodeWithContentDescription("Lee sent a GIF").getBoundsInRoot()
+        // The GIF leaves no room above in this low video: the notice goes left of the pop-ups, clear of them.
+        assertTrue("$notice clear of $topPop", notice.bottom <= topPop.top || notice.right <= topPop.left)
+        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-notices-dark.png")
+    }
+
+    /** With text pop-ups only there is room: the notice sits above them, in the same corner. */
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun fullscreenNoticesStackAboveTextPopups() {
+        compose.mainClock.autoAdvance = false
+        val notices = listOf(NoticeStack.Notice(1, "Added 3; 1 already on the playlist.", sticky = false, shownAt = 0))
+        setScreen(chat(overVideo.copy(reactions = emptyList(), pops = overVideo.pops.drop(2))).copy(fullscreen = true, playing = false, notices = notices), tab = 2)
+        compose.mainClock.advanceTimeBy(400)
+        val notice = compose.onNodeWithText("Added 3; 1 already on the playlist.").getBoundsInRoot()
+        val pop = compose.onNodeWithContentDescription("Lee: ok").getBoundsInRoot()
+        assertTrue("$notice above $pop", notice.bottom <= pop.top)
+        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-notices-above-dark.png")
+    }
 
     // ---- Behaviour ------------------------------------------------------------------------------
 

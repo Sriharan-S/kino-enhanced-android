@@ -52,6 +52,7 @@ import me.sriharan.kino.core.media.ShortcutAction
 import me.sriharan.kino.core.media.Shortcuts
 import me.sriharan.kino.core.media.Solo
 import me.sriharan.kino.ui.screen.playerKeys
+import me.sriharan.kino.core.media.LinkProbe
 import me.sriharan.kino.ui.KinoIcons
 import me.sriharan.kino.ui.screen.ScreenController
 import me.sriharan.kino.ui.screen.VideoSurface
@@ -66,6 +67,8 @@ data class SoloUiState(
     val error: String? = null,
     val resumedAt: Double? = null,
     val landscape: Boolean = false,
+    /** A link's server is being asked for its name. */
+    val checking: Boolean = false,
 )
 
 class SoloActions(
@@ -96,7 +99,7 @@ fun SoloRoute(controller: ScreenController, openAnother: () -> Unit) {
     BackHandler { controller.showLobbyFromSolo() }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     SoloScreen(
-        SoloUiState(s.title, position, duration, !paused, error, s.resumedAt, landscape),
+        SoloUiState(s.title, position, duration, !paused, error, s.resumedAt, landscape, s.checking),
         SoloActions(
             toggle = controller::soloToggle,
             seekTo = controller::soloSeekTo,
@@ -132,7 +135,7 @@ fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -
                 IconButton(onClick = actions.lobby) { Icon(KinoIcons.leave, "Lobby") }
                 Column(Modifier.weight(1f)) {
                     Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Playing alone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (state.checking) LinkProbe.CHECKING else "Playing alone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = actions.openAnother) { Text("Open a file") }
             }

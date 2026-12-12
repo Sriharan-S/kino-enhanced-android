@@ -3,6 +3,29 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## 0.4.2 — 2026-12-12
+
+Links named by their server (Google Drive), clearer reasons when a link won't play, and chat pop-ups at the bottom
+right with a fullscreen outline. Tested in CI (unit and screenshot tests, device tests on an emulator), not yet on a
+phone by hand.
+
+- **Google Drive and other download links get their real name:** when you add a link (Add or Open now, or a link
+  shared to Kino) or play one alone, Kino first asks its server ("Checking the link…", at most 4 seconds) and names
+  it after the file the server gives, for example "Spider-Man 2 (2004) … .mkv" instead of "download". Otherwise the
+  end of the link, else the site. Names are tidied and kept to 200 characters, so the theatre never refuses a link
+  for its name, and a link longer than the theatre allows (2048 characters) says so. Kino asks the way its player does
+  (the same user agent): a quick check first, then the first kilobyte of the file, so a server like Drive that
+  answers the quick check with an empty web page isn't mistaken for one.
+- **Why a link didn't play:** when a link fails, Kino asks its server again and says what it found instead of the
+  general text: "The link answered 403 Forbidden: it may be private, expired, or blocked on your network.", "The link
+  answered 404 Not Found: the video isn't there any more.", that it is a web page, or that it couldn't be reached.
+  Saved diagnostics now include the player's own error for a link (without the link).
+- **Chat pop-ups at the bottom right:** others' messages pop up at the bottom right of the video, newest at the
+  bottom (the owner's request; the same on every Kino). In fullscreen each new pop-up has an outline in the sender's
+  colour and a ring that pulses twice to catch your eye, then fades (shown for a moment without the pulse when
+  "Remove animations" is on). Notices in fullscreen sit above the pop-ups, or left of a tall GIF when there is no
+  room above, and never cover them. Reactions float up left of the pop-ups.
+
 ## 0.4.1 — 2026-12-09
 
 Change your name in a screen, the invite code only for those who may share it, what's playing in the lobby, double tap

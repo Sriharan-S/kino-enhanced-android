@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
@@ -27,7 +28,12 @@ import me.sriharan.kino.core.media.BesideSubtitles
 import me.sriharan.kino.core.media.FolderMedia
 import me.sriharan.kino.core.media.Incoming
 import me.sriharan.kino.core.media.SubChoice
+import me.sriharan.kino.core.media.LinkAnswer
 import me.sriharan.kino.core.media.LinkItems
+import me.sriharan.kino.core.media.LinkKind
+import me.sriharan.kino.core.media.LinkName
+import me.sriharan.kino.core.media.LinkProbe
+import me.sriharan.kino.core.media.PlaybackProblems
 import me.sriharan.kino.core.media.PlayerPrefs
 import me.sriharan.kino.core.media.RelativeSeek
 import me.sriharan.kino.core.media.ResumePositions
@@ -137,6 +143,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         val shown: Boolean = true,
         /** "Resumed at m:ss" for 5 s after a resume, with Start over. */
         val resumedAt: Double? = null,
+        /** A link's server is being asked for its name ("Checking the link…" under the title). */
+        val checking: Boolean = false,
     )
 
     private val _solo = MutableStateFlow<SoloState?>(null)
@@ -155,6 +163,17 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         viewModelScope.launch {
             // Alone: when the file is ready, its resume position (§11).
             player.loadsFlow.collect { if (_session.value == null && soloLoading) onSoloLoaded() }
+        }
+        viewModelScope.launch {
+            // A link that didn't play (C-14.11, alone or in a screen): its server is asked why, and a clearer reason replaces
+            // the general text (a refusal with its status, a web page, no network; Windows' texts).
+            player.errorFlow.collectLatest { e ->
+                if (e != PlaybackProblems.LINK_FAILED) return@collectLatest
+                val url = player.loadedLink ?: return@collectLatest
+                val reason = runCatching { LinkProbe.explain(app.http, url) }.getOrNull() ?: return@collectLatest
+                Diag.add("player", "link failed: ${reason.substringBefore(':').take(40)}")
+                player.explainLinkError(url, reason)
+            }
         }
         viewModelScope.launch {
             // Every 5 s: where this file or link is, alone or in a screen (§11, "When it is saved").
@@ -188,12 +207,28 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         }
     }
 
-    /** Lobby: Play a link (alone); YouTube plays only in a screen (§15.2). */
+    /**
+     * Lobby: Play a link (alone); YouTube plays only in a screen (§15.2). It plays at once, titled by its path or host;
+     * meanwhile its server is asked (as when a link is added, [LinkProbe]) and the file name it gives becomes the title.
+     */
     fun playLinkAlone(text: String) {
         if (_session.value != null) return
         val url = Solo.link(text) ?: return
         if (YouTube.videoId(text) != null) return
-        startAlone(SoloState(url, url.toUri(), isFile = false))
+        val uri = url.toUri()
+        startAlone(SoloState(LinkName.forUrl(url), uri, isFile = false, checking = true))
+        viewModelScope.launch {
+            val answer = try {
+                LinkProbe.probe(app.http, url, LinkProbe.ADD_TIMEOUT_MS)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                LinkAnswer(LinkKind.UNKNOWN)
+            }
+            Diag.add("media", "link alone: ${answer.kind}${if (answer.fileName == null) "" else ", named by the server"}")
+            val now = _solo.value ?: return@launch
+            if (now.uri != uri) return@launch // something else plays by now
+            _solo.value = now.copy(title = LinkName.forUrl(url, answer.fileName), checking = false)
+        }
     }
 
     private fun startAlone(next: SoloState) {
@@ -669,7 +704,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 }
                 return
             }
-            for (chunk in fresh.chunked(100)) s.addToPlaylist(chunk.map { ScreenSession.NewItem("local", it.name, it.duration) })
+            for (chunk in fresh.chunked(100)) s.addToPlaylist(chunk.map { ScreenSession.NewItem.local(it.name, it.duration) })
             val skipped = files.size - fresh.size
             when {
                 shared -> showNotice(Incoming.added(fresh.size, skipped, fresh.firstOrNull()?.name ?: "")) // Windows' drop texts
@@ -756,7 +791,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     /**
      * Add a link (wiki Reference-Playlist-and-Media §4.4, as the web): a YouTube video (with its title, §14.2) or a
-     * direct link (named after its last path segment; the host's player fills in its length, §13). **Open now**, or
+     * direct link (named by its server's file name, else its path or host, [linkName]; the host's player fills in its
+     * length, §13). **Open now**, or
      * nothing playing yet, plays it after the current item; otherwise it goes at the end.
      */
     fun addLink(text: String, openNow: Boolean, announce: Boolean = false) {
@@ -774,7 +810,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     else s.addToPlaylist(listOf(ScreenSession.NewItem.youTube(id, name)))
                     if (announce) showNotice(Incoming.addedLink(name))
                 } else {
-                    val name = LinkItems.name(t)
+                    if (t.length > LinkName.THEATRE_MAX_URL) return@launch showNotice(LinkName.TOO_LONG)
+                    val name = linkName(t)
+                    if (_session.value !== s) return@launch // left or switched screens meanwhile
                     if (playNow) s.loadUrl(t, name, null) else s.addToPlaylist(listOf(ScreenSession.NewItem.link(t, name)))
                     if (announce) showNotice(Incoming.addedLink(name))
                 }
@@ -782,6 +820,26 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 showNotice(friendlyError(e))
             }
         }
+    }
+
+    /**
+     * A direct link's name (Windows 0.4.1, wiki Reference-Playlist-and-Media §4.4, §13.2): its server is asked once
+     * ([LinkProbe], at most 4 s, "Checking the link…" meanwhile) and the file name it gives (`Content-Disposition`, as
+     * Google Drive sends it) wins; else the path or host ([LinkName]). Never refused here: libmpv tries it, and a link
+     * that doesn't play says why then.
+     */
+    private suspend fun linkName(url: String): String {
+        _progress.value = LinkProbe.CHECKING
+        val answer = try {
+            LinkProbe.probe(app.http, url, LinkProbe.ADD_TIMEOUT_MS)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            LinkAnswer(LinkKind.UNKNOWN)
+        } finally {
+            _progress.value = null
+        }
+        Diag.add("media", "link added: ${answer.kind}${if (answer.fileName == null) "" else ", named by the server"}")
+        return LinkName.forUrl(url, answer.fileName)
     }
 
     // ---- Your name (C-3.2) -----------------------------------------------------------------------

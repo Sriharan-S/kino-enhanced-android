@@ -1,5 +1,6 @@
 package me.sriharan.kino.ui.screen
 import me.sriharan.kino.core.chat.ChatRules
+import me.sriharan.kino.core.chat.ChatPops
 import androidx.compose.ui.unit.min
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -91,6 +92,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import me.sriharan.kino.core.media.VideoTaps
 import me.sriharan.kino.core.media.LocalFile
@@ -419,9 +421,10 @@ private fun FullscreenVideo(
     var barHeight by remember { mutableIntStateOf(0) }
     val barDp = with(LocalDensity.current) { barHeight.toDp() }
     val chatInset by animateDpAsState(if (shown) barDp else 0.dp, tween(200), label = "chatInset")
+    var area by remember { mutableStateOf(IntSize.Zero) }
     Box(
         // While the bars are hidden a tap only brings them back (the web); while they show it plays or pauses.
-        Modifier.fillMaxSize().background(Color.Black).videoTaps(state, actions) {
+        Modifier.fillMaxSize().onSizeChanged { area = it }.background(Color.Black).videoTaps(state, actions) {
             val wasShown = shown
             shown = true
             lastInput = System.nanoTime()
@@ -433,12 +436,25 @@ private fun FullscreenVideo(
         SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(start = 16.dp, top = if (shown) 72.dp else 16.dp))
         VideoMessage(state, actions)
         val chatTop by animateDpAsState(if (shown) 72.dp else 0.dp, tween(200), label = "chatTop")
-        ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset, topInset = chatTop)
+        var popsSize by remember { mutableStateOf(IntSize.Zero) }
+        var noticesHeight by remember { mutableIntStateOf(0) }
+        ChatOverlay(state.chatUi, actions.chat, openChat, bottomInset = chatInset, topInset = chatTop, fullscreen = true) { popsSize = it }
         PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 72.dp))
-        // Notices over the video, bottom right (the web's toasts), above the bottom bar while it shows (C-19.4).
+        // Notices over the video, bottom right (the web's toasts), above the bottom bar while it shows (C-19.4), and above
+        // the chat pop-ups in the same corner, never over them (wiki Reference-Chat-and-Notices §7.6).
+        // When they don't fit above (a GIF in the low landscape video), left of the pop-ups instead (ChatPops.noticesPlace).
+        val place = with(LocalDensity.current) {
+            val pops = if (state.chatUi.pops.isEmpty()) IntSize.Zero else popsSize
+            ChatPops.noticesPlace(
+                areaWidth = area.width.toDp().value, freeHeight = (area.height.toDp() - chatTop - chatInset).value,
+                popsWidth = pops.width.toDp().value, popsHeight = pops.height.toDp().value, noticesHeight = noticesHeight.toDp().value,
+            )
+        }
         Notices(
             state, actions,
-            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = chatInset + 12.dp).widthIn(max = 320.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = place.end.dp, bottom = chatInset + place.bottom.dp)
+                .widthIn(max = if (area.width == 0) 320.dp else min(320.dp, with(LocalDensity.current) { area.width.toDp() } - place.end.dp - ChatPops.MARGIN.dp))
+                .onSizeChanged { noticesHeight = it.height },
             onVideo = true,
         )
         if (alpha > 0f) {

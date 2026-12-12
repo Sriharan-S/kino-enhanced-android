@@ -65,9 +65,17 @@ class MpvPlayer(context: Context) : Playback {
 
     private var loggedSpeed = 1.0
 
-    /** The last picture settings and the video area's size, so a resize or a new picture applies them again. */
     /** The source loaded last is a link (http/https), for the right error text. */
     @Volatile private var isLink = false
+
+    /** The link loaded last (null for a file), so a reason found for its failure later applies only to it. */
+    @Volatile var loadedLink: String? = null
+        private set
+
+    /** libmpv errors logged for this link so far (a few are enough). */
+    @Volatile private var linkErrorsLogged = 0
+
+    /** The last picture settings and the video area's size, so a resize or a new picture applies them again. */
 
     @Volatile private var view = ViewSettings()
     @Volatile private var areaWidth = 0
@@ -158,6 +166,11 @@ class MpvPlayer(context: Context) : Playback {
         // libmpv's warnings and errors (warn and above): a decoder that failed names its codec (Windows' rule, §12.4).
         mpv.addLogObserver(object : MPVLib.LogObserver {
             override fun logMessage(prefix: String, level: Int, text: String) {
+                if (isLink && level <= MPV_LOG_ERROR && linkErrorsLogged < 6) {
+                    // Why a link failed, in the diagnostics (an HTTP status, TLS, a redirect): never the link itself.
+                    linkErrorsLogged++
+                    Diag.add("player", "link error ($prefix): ${text.trim().replace(LINKS, "<link>").take(200)}")
+                }
                 val notice = synchronized(problems) { problems.onLog(prefix, text) } ?: return
                 Diag.add("player", "decoder failed ($prefix): ${text.trim()}")
                 _problem.value = notice
@@ -191,7 +204,9 @@ class MpvPlayer(context: Context) : Playback {
         _error.value = null
         _problem.value = null
         synchronized(problems) { problems.reset() }
+        linkErrorsLogged = 0
         isLink = uri.scheme == "http" || uri.scheme == "https"
+        loadedLink = if (isLink) uri.toString() else null
         _duration.value = null
         _position.value = null
         val target = when (uri.scheme) {
@@ -205,6 +220,14 @@ class MpvPlayer(context: Context) : Playback {
         }
         Diag.add("player", if (uri.scheme == "http" || uri.scheme == "https") "load a link" else "load a file")
         mpv.command(arrayOf("loadfile", target, "replace"))
+    }
+
+    /**
+     * Why the link [url] didn't play, found by asking its server (C-14.11, [me.sriharan.kino.core.media.LinkProbe]):
+     * replaces the general link text if that link is still the one loaded and its error still the general one.
+     */
+    fun explainLinkError(url: String, reason: String) {
+        if (loadedLink == url && _error.value == PlaybackProblems.LINK_FAILED) _error.value = reason
     }
 
     fun stop() {
@@ -351,6 +374,12 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     private companion object {
+        /** libmpv's log level for errors (MPV_LOG_LEVEL_ERROR); fatal is lower. */
+        const val MPV_LOG_ERROR = 20
+
+        /** Any URL in a log line, so the diagnostics never hold a link. */
+        val LINKS = Regex("""[A-Za-z][A-Za-z0-9+.-]*://\S+""")
+
         /** Copies the CA bundle asset to [dir] when it is missing or differs (an app update brings a newer one). */
         fun ensureCaBundle(context: Context, dir: File): File {
             val bytes = context.assets.open(CA_ASSET).use { it.readBytes() }

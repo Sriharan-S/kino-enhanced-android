@@ -45,6 +45,10 @@ Use test media, not personal files. Tick a box only after seeing it work; write 
       invite in it joins that screen.
 - [ ] Add a link… with an https MP4 plays; a link that answers 404 says so; a file with sound this phone can't decode
       (DTS) names the codec in a notice that stays until Dismiss.
+- [ ] A Google Drive download link (`drive.usercontent.google.com/download?id=…&export=download&confirm=t`): "Checking
+      the link…" shows briefly, the item is named after the file (not "download"), and it plays; the same link played
+      alone shows the file name as its title. Save diagnostics after a link that won't play: the "link error" lines say
+      why, without the link.
 
 ## 5. Playback and sync
 
@@ -65,8 +69,10 @@ Use test media, not personal files. Tick a box only after seeing it work; write 
 
 - [ ] While typing, the message box and the newest messages sit just above the keyboard and the video stays at the
       top; nothing is under the navigation bar (gesture and three-button navigation).
-- [ ] Messages and a GIF both ways; with the chat closed or in fullscreen they pop up at the bottom left of the video;
-      tapping one opens the chat; a long press offers "Mute pop-ups from <name>".
+- [ ] Messages and a GIF both ways; with the chat closed or in fullscreen they pop up at the bottom right of the video,
+      newest at the bottom; in fullscreen each new one has an outline in the sender's colour and a ring that pulses twice
+      and fades (with "Remove animations" on: shown briefly, no pulse); notices sit above them (or left of a tall GIF),
+      never on them; tapping one opens the chat; a long press offers "Mute pop-ups from <name>".
 - [ ] A reaction floats up on both devices.
 - [ ] Notices stay about 6 s, at most three at a time; one you need to act on stays until Dismiss.
 

@@ -442,15 +442,17 @@ class ScreenSession(
     suspend fun pause() = send("pause")
     suspend fun seek(seconds: Double) = send("seek", obj("to" to seconds))
 
-    suspend fun loadLocal(fileName: String, duration: Double?) =
-        send("load", obj("kind" to "local", "name" to fileName, "duration" to duration))
+    // Every name sent is safe ([NewItem.safe]): the theatre refuses an empty or over-long one.
+    suspend fun loadLocal(fileName: String, duration: Double?) = load(NewItem.local(fileName, duration))
 
-    suspend fun loadUrl(url: String, name: String, duration: Double?) =
-        send("load", obj("kind" to "url", "name" to name, "duration" to duration, "url" to url))
+    suspend fun loadUrl(url: String, name: String, duration: Double?) = load(NewItem.link(url, name, duration))
 
     /** Open now for a YouTube video: [url] is its watch page ([me.sriharan.kino.core.media.YouTube.watchUrl]). */
-    suspend fun loadYouTube(url: String, name: String) =
-        send("load", obj("kind" to "youtube", "name" to name, "duration" to null, "url" to url))
+    suspend fun loadYouTube(url: String, name: String) = load(NewItem("youtube", name, null, url))
+
+    private suspend fun load(item: NewItem) = item.safe().let {
+        send("load", obj("kind" to it.kind, "name" to it.name, "duration" to it.duration, "url" to it.url))
+    }
 
     // ---- Display name (C-3.2) -------------------------------------------------------------------
 
@@ -470,8 +472,27 @@ class ScreenSession(
 
     // ---- Playlist (§13) ----------------------------------------------------------------------
 
-    /** A playlist entry to add. Local files share only their name and duration, never the path. */
+    /**
+     * A playlist entry to add. Local files share only their name and duration, never the path. Its name is made safe when
+     * it is sent ([safe]).
+     */
     data class NewItem(val kind: String, val name: String, val duration: Double?, val url: String? = null) {
+        /**
+         * The item with a name the theatre takes (Windows 0.4.1, wiki Reference-Playlist-and-Media §4.4): cleaned, never
+         * empty, at most 260 characters for a local file (its name, so matching is unchanged) and 200 for a link (else
+         * the link's own name, [me.sriharan.kino.core.media.LinkName.forUrl]) or a YouTube title.
+         */
+        fun safe(): NewItem {
+            val n = me.sriharan.kino.core.media.LinkName
+            val clean = when (kind) {
+                "local" -> n.safe(name, "Video file", n.THEATRE_MAX_LENGTH)
+                "url" -> n.clean(name) ?: n.forUrl(url ?: "")
+                "youtube" -> n.safe(name, "YouTube video")
+                else -> n.safe(name, "Video")
+            }
+            return if (clean == name) this else copy(name = clean)
+        }
+
         companion object {
             fun local(fileName: String, duration: Double?) = NewItem("local", fileName, duration)
             fun link(url: String, name: String, duration: Double? = null) = NewItem("url", name, duration, url)
@@ -484,7 +505,7 @@ class ScreenSession(
 
     suspend fun addToPlaylist(items: Iterable<NewItem>, at: Int? = null) = send(
         "playlist.add",
-        obj("items" to items.map { obj("kind" to it.kind, "name" to it.name, "duration" to it.duration, "url" to it.url) }, "at" to at),
+        obj("items" to items.map { it.safe() }.map { obj("kind" to it.kind, "name" to it.name, "duration" to it.duration, "url" to it.url) }, "at" to at),
     )
 
     suspend fun removeItem(itemId: String) = send("playlist.remove", obj("id" to itemId))
