@@ -120,11 +120,11 @@ class MediaScreenshotTest {
     )
 
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
-    @Test fun pictureSheet() = sheet("sheet-picture-dark", MediaSheet.PictureAndSound)
+    @Test fun pictureSheet() = sheet("sheet-picture-dark", MediaSheet.Picture)
 
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun pictureSheetDefaultLight() = sheet(
-        "sheet-picture-default-light", MediaSheet.PictureAndSound,
+        "sheet-picture-default-light", MediaSheet.Picture,
         MediaUiState(available = true, loaded = false), dark = false,
     )
 

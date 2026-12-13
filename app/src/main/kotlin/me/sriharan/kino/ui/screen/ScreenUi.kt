@@ -233,8 +233,8 @@ private fun shortcut(s: Shortcut, repeat: Boolean, state: ScreenUiState, actions
         ShortcutAction.None -> Unit // a held toggle: swallowed
         ShortcutAction.TogglePlay -> if (state.canToggle && state.item != null) actions.togglePlay()
         ShortcutAction.Seek -> if (state.canSeek && (!repeat || keySeek.repeatAllowed())) actions.seekBy(s.seconds)
-        ShortcutAction.VolumeUp -> actions.media.setVolume(state.media.volume + Shortcuts.VOLUME_STEP)
-        ShortcutAction.VolumeDown -> actions.media.setVolume((state.media.volume - Shortcuts.VOLUME_STEP).coerceAtLeast(0.0))
+        ShortcutAction.VolumeUp -> actions.media.nudgeVolume(1)
+        ShortcutAction.VolumeDown -> actions.media.nudgeVolume(-1)
         ShortcutAction.ToggleMute -> actions.media.toggleMute()
         ShortcutAction.ToggleFullscreen -> actions.toggleFullscreen()
         ShortcutAction.ExitFullscreen -> if (state.fullscreen) actions.toggleFullscreen()
@@ -598,7 +598,7 @@ private fun ControlsBody(state: ScreenUiState, actions: ScreenActions, onScrim: 
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             SubtitlesButton(state.media, openSheet)
-            AudioTrackButton(state.media, openSheet)
+            AudioButton(state.media, openSheet)
             Spacer(Modifier.weight(1f))
             if (skips) IconButton(onClick = { actions.seekBy(-10.0) }, enabled = state.canSeek) { Icon(KinoIcons.back10, "Back 10 seconds") }
             FilledIconButton(
@@ -615,7 +615,7 @@ private fun ControlsBody(state: ScreenUiState, actions: ScreenActions, onScrim: 
                 PanelTabButtons(state, panel)
                 Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(LocalContentColor.current.copy(alpha = 0.3f)))
             }
-            PictureSoundButton(state.media, openSheet)
+            PictureButton(state.media, openSheet)
             IconButton(onClick = actions.toggleFullscreen) {
                 Icon(
                     if (state.fullscreen) KinoIcons.exitFullScreen else KinoIcons.fullScreen,

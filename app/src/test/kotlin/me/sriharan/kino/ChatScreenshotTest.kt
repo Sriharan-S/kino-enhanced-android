@@ -350,7 +350,7 @@ class ChatScreenshotTest {
         compose.onNodeWithContentDescription("Viewers, 3").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Picture and sound").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Picture").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/screenshots/fullscreen-panel-small-dark.png")
     }
 

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,7 +57,9 @@ import me.sriharan.kino.core.media.MediaTrack
 import me.sriharan.kino.core.media.PlayerPrefs
 import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.SubOption
+import me.sriharan.kino.core.media.SubtitleOptions
 import me.sriharan.kino.core.media.SubtitleStyle
+import me.sriharan.kino.core.media.VolumeRules
 import me.sriharan.kino.core.media.ViewSettings
 import me.sriharan.kino.core.sync.SyncReadout
 import me.sriharan.kino.core.sync.SyncZone
@@ -64,7 +67,7 @@ import me.sriharan.kino.ui.KinoIcons
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** What the Subtitles, Audio track and Picture and sound sheets and the sync details show (plain values). */
+/** What the Subtitles, Audio and Picture sheets and the sync details show (plain values). */
 data class MediaUiState(
     /** A file or link item is current (not YouTube): subtitles and the picture apply. */
     val available: Boolean = false,
@@ -84,6 +87,8 @@ data class MediaUiState(
     val subOffsetMs: Double = 0.0,
     val subOffsetEnabled: Boolean = false,
     val subStyle: SubtitleStyle = SubtitleStyle(),
+    /** Which of the timing and look apply to what is shown (Windows 0.6.0); the rest are disabled with the reason. */
+    val subApplies: SubtitleOptions = SubtitleOptions.ALL,
     val audioTracks: List<MediaTrack> = emptyList(),
     val view: ViewSettings = ViewSettings(),
     val perFile: Boolean = false,
@@ -95,6 +100,8 @@ data class MediaUiState(
     val boostAccepted: Boolean = false,
     val muted: Boolean = false,
     val askBoost: Boolean = false,
+    /** "Volume 85%", "Volume 150% (boost)" or "Muted" for a moment after a change (C-16.9). */
+    val volumeIndicator: String? = null,
     /** For the sync details: this viewer's role, the drift (s) and the playback rate. */
     val isHost: Boolean = false,
     val drift: Double = 0.0,
@@ -103,8 +110,11 @@ data class MediaUiState(
     /** Subtitles are on (the button is highlighted, as on the web). */
     val subtitlesOn: Boolean get() = subShown != SubChoice.Off
 
-    /** Picture and sound is highlighted while the offset isn't 0 or the picture isn't Kino's own (as on the web). */
-    val pictureChanged: Boolean get() = syncOffsetMs != 0.0 || !view.isDefault
+    /** Picture is highlighted while the picture isn't Kino's own (as on the web). */
+    val pictureChanged: Boolean get() = !view.isDefault
+
+    /** Audio is highlighted while the personal sync offset isn't 0 or the volume is boosted. */
+    val audioChanged: Boolean get() = syncOffsetMs != 0.0 || VolumeRules.isBoost(volume)
 }
 
 class MediaActions(
@@ -121,12 +131,15 @@ class MediaActions(
     val setSyncOffset: (Double) -> Unit = {},
     val setShowSyncDetails: (Boolean) -> Unit = {},
     val setVolume: (Double) -> Unit = {},
+    /** ↑ / ↓ on a keyboard: 5% steps that stop at 100% until the boost is allowed. */
+    val nudgeVolume: (Int) -> Unit = {},
     val toggleMute: () -> Unit = {},
     val answerBoost: (Boolean) -> Unit = {},
     val setYouTubeControls: (Boolean) -> Unit = {},
 )
 
-enum class MediaSheet { Subtitles, Audio, PictureAndSound }
+/** The player's sheets: Picture and sound was split into Picture and Audio (Windows 0.6.0, owner 2026-12-13). */
+enum class MediaSheet { Subtitles, Audio, Picture }
 
 /** On a phone the player's menus are bottom sheets (C-23.6.3). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -148,7 +161,7 @@ fun MediaSheetContent(sheet: MediaSheet, m: MediaUiState, a: MediaActions, onDon
         when (sheet) {
             MediaSheet.Subtitles -> SubtitlesSheet(m, a)
             MediaSheet.Audio -> AudioSheet(m, a, onDone)
-            MediaSheet.PictureAndSound -> PictureSoundSheet(m, a)
+            MediaSheet.Picture -> PictureSheet(m, a)
         }
     }
 }
@@ -160,9 +173,10 @@ fun MediaSheetContent(sheet: MediaSheet, m: MediaUiState, a: MediaActions, onDon
 private fun SubtitlesSheet(m: MediaUiState, a: MediaActions) {
     SheetTitle("Subtitles")
     Label("Show")
-    m.subOptions.forEach { RadioRow(it.label, it.choice == m.subShown) { a.chooseSubtitle(it.choice) } }
+    // The one showing is ticked; picking it again does nothing (Windows 0.6.2: never applied again by itself).
+    m.subOptions.forEach { RadioRow(it.label, it.choice == m.subShown) { if (it.choice != m.subShown) a.chooseSubtitle(it.choice) } }
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
-        OutlinedButton(onClick = a.loadSubtitleFile) { Text("Load a file…") }
+        OutlinedButton(onClick = a.loadSubtitleFile, enabled = m.subApplies.source) { Text("Load a file…") }
         if (m.canShareSubs) CheckRow("Also share with viewers", m.shareSubs, a.setShareSubs, Modifier)
     }
     m.unshareName?.let {
@@ -171,21 +185,25 @@ private fun SubtitlesSheet(m: MediaUiState, a: MediaActions) {
     }
     m.subStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
     Muted("Only on this device", Modifier.padding(top = 8.dp))
+    val ok = m.subApplies
+    // Only what applies to the subtitles shown is on; the reason says why the rest is off (Windows 0.6.0).
+    ok.reason?.let { Muted(it, Modifier.padding(top = 4.dp)) }
     Rule()
 
-    ValueRow("Timing (+ = later)", if (m.subOffsetMs == 0.0) "+0.0 s" else String.format(Locale.ROOT, "%+.1f s", m.subOffsetMs / 1000))
-    KinoSlider(m.subOffsetMs.toFloat(), { a.setSubOffset(round(it.toDouble(), 100.0)) }, -10_000f..10_000f, "Timing in milliseconds", m.subOffsetEnabled)
+    val timing = ok.timing && m.subOffsetEnabled
+    ValueRow("Timing (+ = later)", if (m.subOffsetMs == 0.0) "+0.0 s" else String.format(Locale.ROOT, "%+.1f s", m.subOffsetMs / 1000), enabled = timing)
+    KinoSlider(m.subOffsetMs.toFloat(), { a.setSubOffset(round(it.toDouble(), 100.0)) }, -10_000f..10_000f, "Timing in milliseconds", timing)
     NudgeRow(
-        enabled = m.subOffsetEnabled, minus = "−0.1 s", plus = "+0.1 s",
+        enabled = timing, minus = "−0.1 s", plus = "+0.1 s",
         onMinus = { a.setSubOffset(m.subOffsetMs - 100) }, onPlus = { a.setSubOffset(m.subOffsetMs + 100) },
-        resetEnabled = m.subOffsetEnabled && m.subOffsetMs != 0.0, onReset = { a.setSubOffset(0.0) },
+        resetEnabled = timing && m.subOffsetMs != 0.0, onReset = { a.setSubOffset(0.0) },
     )
     Rule()
 
     val st = m.subStyle
-    ValueRow("Size", "${st.size.roundToInt()}")
-    KinoSlider(st.size.toFloat(), { a.setSubStyle(st.copy(size = it.roundToInt().toDouble())) }, SubtitleStyle.MIN_SIZE.toFloat()..SubtitleStyle.MAX_SIZE.toFloat(), "Subtitle size")
-    Label("Colour")
+    ValueRow("Size", "${st.size.roundToInt()}", enabled = ok.size)
+    KinoSlider(st.size.toFloat(), { a.setSubStyle(st.copy(size = it.roundToInt().toDouble())) }, SubtitleStyle.MIN_SIZE.toFloat()..SubtitleStyle.MAX_SIZE.toFloat(), "Subtitle size", ok.size)
+    Label("Colour", enabled = ok.text)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SubtitleStyle.COLOURS.forEach { (label, hex) ->
             FilterChip(
@@ -193,16 +211,17 @@ private fun SubtitlesSheet(m: MediaUiState, a: MediaActions) {
                 onClick = { a.setSubStyle(st.copy(colour = hex)) },
                 label = { Text(label) },
                 leadingIcon = { Swatch(hex) },
+                enabled = ok.text,
             )
         }
     }
-    ValueRow("Outline", SubtitleStyle.num(st.outline))
-    KinoSlider(st.outline.toFloat(), { a.setSubStyle(st.copy(outline = round(it.toDouble(), 0.5))) }, 0f..SubtitleStyle.MAX_OUTLINE.toFloat(), "Outline width")
-    SwitchRow("Background box", st.background) { a.setSubStyle(st.copy(background = it)) }
-    ValueRow("Box opacity", "${(st.backgroundOpacity * 100).roundToInt()}%", enabled = st.background)
-    KinoSlider((st.backgroundOpacity * 100).toFloat(), { a.setSubStyle(st.copy(backgroundOpacity = it.roundToInt() / 100.0)) }, 0f..100f, "Box opacity", st.background)
-    ValueRow("Position (100 = bottom)", "${st.position.roundToInt()}")
-    KinoSlider(st.position.toFloat(), { a.setSubStyle(st.copy(position = it.roundToInt().toDouble())) }, 0f..100f, "Subtitle position")
+    ValueRow("Outline", SubtitleStyle.num(st.outline), enabled = ok.text)
+    KinoSlider(st.outline.toFloat(), { a.setSubStyle(st.copy(outline = round(it.toDouble(), 0.5))) }, 0f..SubtitleStyle.MAX_OUTLINE.toFloat(), "Outline width", ok.text)
+    SheetSwitch("Background box", st.background, enabled = ok.text) { a.setSubStyle(st.copy(background = it)) }
+    ValueRow("Box opacity", "${(st.backgroundOpacity * 100).roundToInt()}%", enabled = ok.text && st.background)
+    KinoSlider((st.backgroundOpacity * 100).toFloat(), { a.setSubStyle(st.copy(backgroundOpacity = it.roundToInt() / 100.0)) }, 0f..100f, "Box opacity", ok.text && st.background)
+    ValueRow("Position (100 = bottom)", "${st.position.roundToInt()}", enabled = ok.position)
+    KinoSlider(st.position.toFloat(), { a.setSubStyle(st.copy(position = it.roundToInt().toDouble())) }, 0f..100f, "Subtitle position", ok.position)
 }
 
 @Composable
@@ -211,30 +230,78 @@ private fun Swatch(hex: String) {
     Box(Modifier.size(16.dp).background(c, CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
 }
 
-// ---- Audio track (wiki Reference-Player-Layout §9) ------------------------------------------------
+// ---- Audio (wiki Reference-Player-Layout §9; Windows 0.6.0: the tracks, the sync offset and the volume) ----------
 
 @Composable
 private fun AudioSheet(m: MediaUiState, a: MediaActions, onDone: () -> Unit) {
-    SheetTitle("Audio track")
+    SheetTitle("Audio")
     if (m.youTube) {
-        // As Windows: during YouTube items the menu has only this (its gear sets quality and captions).
-        SwitchRow("Show YouTube's controls (quality, captions)", m.youTubeControls) { a.setYouTubeControls(it); onDone() }
-        return
-    }
-    if (m.audioTracks.isEmpty()) {
-        RadioRow("No audio track", selected = false, enabled = false) {}
+        // YouTube's player: its gear sets quality and captions (§14.3).
+        SheetSwitch("YouTube's own controls (quality, captions)", m.youTubeControls) { a.setYouTubeControls(it); onDone() }
+    } else if (m.audioTracks.isEmpty()) {
+        RadioRow(if (m.available) "No audio track." else "Nothing is playing.", selected = false, enabled = false) {}
     } else {
         val one = m.audioTracks.size == 1
-        m.audioTracks.forEach { t -> RadioRow(t.label, t.selected, enabled = !one) { a.selectAudio(t.id); onDone() } }
+        // The track playing is ticked; picking it again does nothing (Windows 0.6.2). The sheet stays open.
+        m.audioTracks.forEach { t -> RadioRow(t.label, t.selected, enabled = !one) { if (!t.selected) a.selectAudio(t.id) } }
+    }
+    Rule()
+
+    if (m.inScreen) {
+        ValueRow("Personal sync offset", offsetText(m.syncOffsetMs))
+        KinoSlider(m.syncOffsetMs.toFloat(), { a.setSyncOffset(round(it.toDouble(), 10.0)) }, -2000f..2000f, "Offset in milliseconds")
+        NudgeRow(
+            enabled = true, minus = "−50", plus = "+50",
+            onMinus = { a.setSyncOffset(m.syncOffsetMs - 50) }, onPlus = { a.setSyncOffset(m.syncOffsetMs + 50) },
+            resetEnabled = m.syncOffsetMs != 0.0, onReset = { a.setSyncOffset(0.0) },
+        )
+        Muted("Plays you a little later (+) or earlier (−) than the others, e.g. +200 for Bluetooth headphones. Only for you, never sent.")
+    } else {
+        Muted("The personal sync offset is only for screens.")
+    }
+    Rule()
+
+    val boosted = VolumeRules.isBoost(m.volume)
+    val caution = me.sriharan.kino.ui.theme.LocalKinoColors.current.warning
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Volume", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${m.volume.roundToInt()}%${if (boosted) " (boost)" else ""}", style = MaterialTheme.typography.labelLarge,
+                    color = if (boosted) caution else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            VolumeSlider(m.volume, a.setVolume, caution)
+        }
+        IconToggleButton(checked = m.muted, onCheckedChange = { a.toggleMute() }) {
+            Icon(volumeIcon(m), if (m.muted) "Unmute" else "Mute")
+        }
+    }
+    Muted("Kino's own level, on top of the phone's volume buttons. 100–200% is a boost: it can distort the sound, so Kino asks each time it starts.")
+}
+
+/** 0–200% with the boost zone marked: a tick at 100% and the track past it in the caution colour (Windows 0.6.0). */
+@Composable
+private fun VolumeSlider(volume: Double, set: (Double) -> Unit, caution: Color) {
+    Box {
+        KinoSlider(volume.toFloat(), { set(it.roundToInt().toDouble()) }, 0f..PlayerPrefs.MAX_BOOSTED_VOLUME.toFloat(), "Volume")
+        // The boost zone: the right half of the track (the thumb is 20 dp wide, so the track runs 10 dp in from each end).
+        Row(Modifier.matchParentSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.width(2.dp).height(12.dp).background(caution))
+            Box(Modifier.weight(1f).height(2.dp).background(caution.copy(alpha = 0.6f)))
+        }
     }
 }
 
-// ---- Picture and sound (wiki Reference-Subtitles-View-and-Storage §5, Reference-Player-Layout §7, §8) ----------
+// ---- Picture (wiki Reference-Subtitles-View-and-Storage §2, §5; Reference-Player-Layout §8) -------------------
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PictureSoundSheet(m: MediaUiState, a: MediaActions) {
-    SheetTitle("Picture and sound")
+private fun PictureSheet(m: MediaUiState, a: MediaActions) {
+    SheetTitle("Picture")
+    Muted("Only on this device. Unless remembered for this file, they are your defaults for every file.")
     val v = m.view
     if (m.available) {
         ValueRow("Zoom", "${(v.zoom * 100).roundToInt()}%")
@@ -263,37 +330,13 @@ private fun PictureSoundSheet(m: MediaUiState, a: MediaActions) {
             CheckRow("Remember for this file only", m.perFile, a.setPerFile, Modifier.weight(1f), enabled = m.loaded)
             TextButton(onClick = a.resetView, enabled = m.canReset) { Text("Reset to defaults") }
         }
-        Muted("Only on this device. Unless remembered for this file, they are your defaults for every file.")
-        Rule()
-    }
-
-    if (m.inScreen) {
-        ValueRow("Personal sync offset", offsetText(m.syncOffsetMs))
-        KinoSlider(m.syncOffsetMs.toFloat(), { a.setSyncOffset(round(it.toDouble(), 10.0)) }, -2000f..2000f, "Offset in milliseconds")
-        NudgeRow(
-            enabled = true, minus = "−50", plus = "+50",
-            onMinus = { a.setSyncOffset(m.syncOffsetMs - 50) }, onPlus = { a.setSyncOffset(m.syncOffsetMs + 50) },
-            resetEnabled = m.syncOffsetMs != 0.0, onReset = { a.setSyncOffset(0.0) },
-        )
-        Muted("Only for you, never sent. Plus plays later (for example to match Bluetooth headphones).")
-        Rule()
-        SwitchRow("Show sync details over the video", m.showSyncDetails, a.setShowSyncDetails)
-        Rule()
     } else {
-        Muted("The personal sync offset is only for screens.")
+        Muted(if (m.youTube) "YouTube's player shows the picture its own way." else "Nothing is playing.", Modifier.padding(top = 8.dp))
+    }
+    if (m.inScreen) {
         Rule()
+        SheetSwitch("Show sync details over the video", m.showSyncDetails, onChange = a.setShowSyncDetails)
     }
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            ValueRow("Volume", "${m.volume.roundToInt()}%")
-            KinoSlider(m.volume.toFloat(), { a.setVolume(it.roundToInt().toDouble()) }, 0f..PlayerPrefs.MAX_BOOSTED_VOLUME.toFloat(), "Volume")
-        }
-        IconToggleButton(checked = m.muted, onCheckedChange = { a.toggleMute() }) {
-            Icon(volumeIcon(m), if (m.muted) "Unmute" else "Mute")
-        }
-    }
-    Muted("Kino's own level, on top of the phone's volume buttons. Above 100% only after you allow it.")
 }
 
 fun volumeIcon(m: MediaUiState) = when {
@@ -305,15 +348,16 @@ fun volumeIcon(m: MediaUiState) = when {
 /** `+120 ms` / `-80 ms` / `0 ms`. */
 fun offsetText(ms: Double): String = if (ms == 0.0) "0 ms" else String.format(Locale.ROOT, "%+d ms", ms.roundToInt())
 
-/** The one-time volume boost question, Windows' texts (wiki Reference-Subtitles-View-and-Storage §3.2). */
+/** The volume boost question, asked each run (Windows 0.6.0's texts, wiki Reference-Subtitles-View-and-Storage §3.2). */
 @Composable
 private fun BoostDialog(answer: (Boolean) -> Unit) {
     AlertDialog(
         onDismissRequest = { answer(false) },
-        title = { Text("Boost volume above 100%?") },
-        text = { Text("Going above 100% can distort the sound and, at high levels, damage your hearing or speakers. Turn your system volume down first.") },
-        confirmButton = { FilledTonalButton(onClick = { answer(true) }) { Text("Allow up to 200%") } },
-        dismissButton = { TextButton(onClick = { answer(false) }) { Text("Not now") } },
+        title = { Text(VolumeRules.WARNING_TITLE) },
+        text = { Text(VolumeRules.WARNING) },
+        // "Keep at 100%" is the accent (the safe choice), as on Windows.
+        confirmButton = { FilledTonalButton(onClick = { answer(false) }) { Text(VolumeRules.KEEP) } },
+        dismissButton = { TextButton(onClick = { answer(true) }) { Text(VolumeRules.BOOST_ANYWAY) } },
     )
 }
 
@@ -337,8 +381,11 @@ private fun SheetTitle(text: String) {
 }
 
 @Composable
-private fun Label(text: String) {
-    Text(text, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+private fun Label(text: String, enabled: Boolean = true) {
+    Text(
+        text, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    )
 }
 
 @Composable
@@ -412,13 +459,16 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SheetSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = null)
+        Text(
+            label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        )
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -430,15 +480,19 @@ fun SubtitlesButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
     }
 }
 
+/** Audio (the music-wave icon, Windows 0.6.0): the tracks, the personal sync offset and the volume. */
 @Composable
-fun AudioTrackButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
-    IconButton(onClick = { open(MediaSheet.Audio) }, enabled = m.available || m.youTube) { Icon(KinoIcons.audioTrack, "Audio track") }
+fun AudioButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
+    IconButton(onClick = { open(MediaSheet.Audio) }) {
+        Icon(KinoIcons.audioTrack, "Audio", tint = if (m.audioChanged) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
+    }
 }
 
+/** Picture: zoom, pan, aspect, fit and the sync details. */
 @Composable
-fun PictureSoundButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
-    IconButton(onClick = { open(MediaSheet.PictureAndSound) }) {
-        Icon(KinoIcons.pictureAndSound, "Picture and sound", tint = if (m.pictureChanged) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
+fun PictureButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
+    IconButton(onClick = { open(MediaSheet.Picture) }) {
+        Icon(KinoIcons.pictureAndSound, "Picture", tint = if (m.pictureChanged) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
     }
 }
 

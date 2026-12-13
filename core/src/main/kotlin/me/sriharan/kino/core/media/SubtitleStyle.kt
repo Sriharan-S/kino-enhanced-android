@@ -34,8 +34,12 @@ data class SubtitleStyle(
         position = position.finiteOr(100.0).coerceIn(0.0, 100.0),
     )
 
-    /** The libmpv properties for this style plus the timing offset (ms, positive = later), as Windows sets them. */
-    fun mpvProperties(offsetMs: Double): List<Pair<String, String>> {
+    /**
+     * The libmpv properties for this style plus the timing offset (ms, positive = later), as Windows sets them. For a
+     * [picture] track (PGS, VobSub) the size goes to `sub-scale` (relative to the default size), which libmpv applies to
+     * picture subtitles too; text tracks keep `sub-scale` at 1 (Windows 0.6.0).
+     */
+    fun mpvProperties(offsetMs: Double, picture: Boolean = false): List<Pair<String, String>> {
         val s = clamped()
         val alpha = String.format(Locale.ROOT, "%02X", (s.backgroundOpacity * 255).roundToInt())
         return listOf(
@@ -47,10 +51,12 @@ data class SubtitleStyle(
             "sub-back-color" to if (s.background) "#${alpha}000000" else "#00000000",
             "sub-border-style" to if (s.background) "background-box" else "outline-and-shadow",
             "sub-pos" to num(s.position),
+            "sub-scale" to if (picture) num(s.size / DEFAULT_SIZE) else "1",
         )
     }
 
     companion object {
+        const val DEFAULT_SIZE = 46.0
         const val MIN_SIZE = 20.0
         const val MAX_SIZE = 90.0
         const val MAX_OUTLINE = 8.0
@@ -59,6 +65,10 @@ data class SubtitleStyle(
         val COLOURS: List<Pair<String, String>> = listOf(
             "White" to "#FFFFFF", "Yellow" to "#FFE34D", "Cyan" to "#7FE8FF", "Green" to "#8CF08C", "Pink" to "#FF9EDB",
         )
+
+        /** libmpv codec names of picture subtitles, which no style changes but size and position (Windows' list). */
+        fun isPictureCodec(codec: String?): Boolean =
+            codec in setOf("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub", "dvb_teletext")
 
         private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
 

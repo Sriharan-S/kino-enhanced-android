@@ -21,7 +21,9 @@ import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.media.PlayerPrefs
 import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.SubtitleChoices
+import me.sriharan.kino.core.media.SubtitleOptions
 import me.sriharan.kino.core.media.SubtitleStyle
+import me.sriharan.kino.core.media.VolumeRules
 import me.sriharan.kino.core.media.ViewSettings
 import me.sriharan.kino.core.net.TheatreException
 import me.sriharan.kino.core.protocol.Item
@@ -52,7 +54,10 @@ class MediaController(
         val status: String? = null,
         val share: Boolean = false,
         val muted: Boolean = false,
-        val askBoost: Boolean = false,
+        /** The volume dragged to past 100% while the boost question is open, or null. */
+        val askBoostTo: Double? = null,
+        /** "Volume 85%", "Volume 150% (boost)" or "Muted" over the video for a moment after a change. */
+        val indicator: String? = null,
         /** The item whose file is loaded in the player, or null while none is (or it is loading). */
         val loaded: Item? = null,
     )
@@ -78,6 +83,8 @@ class MediaController(
     private val cacheRoot get() = File(context.cacheDir, "subs")
 
     init {
+        // The boost needs this run's yes (Windows 0.6.0): a saved yes or a saved volume above 100% doesn't carry over.
+        if (!boostThisRun) prefs.update { it.copy(boostAccepted = false).withVolume(VolumeRules.atStart(it.volume)) }
         player.setVolume(prefs.value.value.effectiveVolume)
     }
 
@@ -95,6 +102,7 @@ class MediaController(
         val shown = SubtitleChoices.shown(item?.let { l.choices[it.id] }, subTracks)
         val canShare = item != null && b.self?.can(Permissions.SUBTITLES_SHARE) == true
         val offsetKey = SubtitleChoices.offsetKey(shown, b.subs, key)
+        val picture = isPicture(shown, subTracks)
         MediaUiState(
             available = item != null && !item.isYouTube,
             youTube = item?.isYouTube == true,
@@ -108,6 +116,7 @@ class MediaController(
             subOffsetMs = p.subtitleOffset(offsetKey),
             subOffsetEnabled = offsetKey != null,
             subStyle = p.subtitles.clamped(),
+            subApplies = SubtitleOptions.of(item?.isYouTube == true, shown != SubChoice.Off, picture),
             audioTracks = if (loaded != null) tracks.filter { it.type == "audio" } else emptyList(),
             view = p.viewFor(key),
             perFile = p.hasOverride(key),
@@ -118,7 +127,8 @@ class MediaController(
             volume = p.effectiveVolume,
             boostAccepted = p.boostAccepted,
             muted = l.muted,
-            askBoost = l.askBoost,
+            askBoost = l.askBoostTo != null,
+            volumeIndicator = l.indicator,
         )
     }.stateIn(scope, SharingStarted.Eagerly, MediaUiState())
 
@@ -241,7 +251,15 @@ class MediaController(
     }
 
     private fun applyStyle() {
-        player.applySubtitleStyle(prefs.value.value.subtitles, prefs.value.value.subtitleOffset(currentOffsetKey()))
+        val loaded = local.value.loaded?.takeIf { it.id == session.value?.currentItem?.value?.id }
+        val picture = loaded != null && isPicture(SubtitleChoices.shown(local.value.choices[loaded.id], player.tracks("sub")), player.tracksFlow.value)
+        player.applySubtitleStyle(prefs.value.value.subtitles, prefs.value.value.subtitleOffset(currentOffsetKey()), picture)
+    }
+
+    /** The subtitles shown are an embedded picture track (PGS, VobSub): only their size and position apply. */
+    private fun isPicture(shown: SubChoice, tracks: List<me.sriharan.kino.core.media.MediaTrack>): Boolean {
+        val id = (shown as? SubChoice.Embedded)?.trackId ?: return false
+        return SubtitleStyle.isPictureCodec(tracks.firstOrNull { it.type == "sub" && it.id == id }?.codec)
     }
 
     /** Shows [choice] if the item's file is loaded (otherwise it applies once it is). */
@@ -316,27 +334,59 @@ class MediaController(
 
     fun setShowSyncDetails(on: Boolean) = prefs.update { it.copy(showSyncDetails = on) }
 
-    /** Above 100% needs the one-time yes: until then the slider stops at 100 and the question opens (§3.2). */
+    /**
+     * The slider: above 100% needs this run's yes (Windows 0.6.0, [VolumeRules]); until then it stays at 100 and the
+     * question opens, remembering where it was dragged to.
+     */
     fun setVolume(percent: Double) {
-        if (percent > PlayerPrefs.MAX_VOLUME && !prefs.value.value.boostAccepted) {
-            prefs.update { it.withVolume(PlayerPrefs.MAX_VOLUME) }
-            local.update { it.copy(askBoost = true) }
-        } else {
-            prefs.update { it.withVolume(percent) }
-        }
+        val change = VolumeRules.slider(percent, prefs.value.value.boostAccepted)
+        prefs.update { it.withVolume(change.volume) }
+        if (change.warn) local.update { it.copy(askBoostTo = percent) }
         player.setVolume(prefs.value.value.effectiveVolume)
+        showIndicator()
     }
 
-    fun answerBoost(allow: Boolean) {
-        local.update { it.copy(askBoost = false) }
-        if (!allow) return
-        prefs.update { it.copy(boostAccepted = true).withVolume(PlayerPrefs.BOOST_START) }
+    /** ↑ / ↓ on a keyboard: 5% steps, stopping at 100% until the boost was allowed this run (never a question). */
+    fun nudgeVolume(steps: Int) {
+        val p = prefs.value.value
+        prefs.update { it.withVolume(VolumeRules.nudge(p.effectiveVolume, steps, p.boostAccepted)) }
         player.setVolume(prefs.value.value.effectiveVolume)
+        showIndicator()
+    }
+
+    /** "Boost anyway" sets the value dragged to (105–200 on the 5% grid); "Keep at 100%" leaves it at 100. */
+    fun answerBoost(allow: Boolean) {
+        val to = local.value.askBoostTo
+        local.update { it.copy(askBoostTo = null) }
+        if (!allow) return
+        boostThisRun = true
+        prefs.update { it.copy(boostAccepted = true).withVolume(VolumeRules.boostTo(to ?: PlayerPrefs.BOOST_START)) }
+        player.setVolume(prefs.value.value.effectiveVolume)
+        showIndicator()
     }
 
     /** Mute is not saved (as Windows and the web). */
     fun toggleMute() {
         local.update { it.copy(muted = !it.muted) }
         player.setMuted(local.value.muted)
+        showIndicator()
+    }
+
+    private var indicatorJob: Job? = null
+
+    /** "Volume 85%", "Volume 150% (boost)" or "Muted" over the video for 1.5 s (Windows 0.6.0, C-16.9). */
+    private fun showIndicator() {
+        val text = VolumeRules.indicator(prefs.value.value.effectiveVolume, local.value.muted)
+        local.update { it.copy(indicator = text) }
+        indicatorJob?.cancel()
+        indicatorJob = scope.launch {
+            kotlinx.coroutines.delay(VolumeRules.INDICATOR_MS)
+            local.update { it.copy(indicator = null) }
+        }
+    }
+
+    private companion object {
+        /** The boost was allowed since Kino started (the process): asked again after a restart. */
+        @Volatile var boostThisRun = false
     }
 }

@@ -3,8 +3,23 @@ package me.sriharan.kino.core.media
 import me.sriharan.kino.core.protocol.SubMeta
 import java.util.Locale
 
-/** One of the loaded file's tracks, as libmpv lists them ("audio", "video" or "sub"). */
-data class MediaTrack(val id: Int, val type: String, val label: String, val selected: Boolean, val external: Boolean = false) {
+/**
+ * One of the loaded file's tracks, as libmpv lists them ("audio", "video" or "sub"). The raw description (language,
+ * title, codec, channels, forced) is kept for tracks for everyone (wiki Reference-Subtitles-View-and-Storage §3.4) and
+ * to tell picture subtitles apart ([SubtitleStyle.isPictureCodec]).
+ */
+data class MediaTrack(
+    val id: Int,
+    val type: String,
+    val label: String,
+    val selected: Boolean,
+    val external: Boolean = false,
+    val lang: String? = null,
+    val title: String? = null,
+    val codec: String? = null,
+    val channels: Int? = null,
+    val forced: Boolean? = null,
+) {
     companion object {
         /** `title · LANG · codec · {n} ch`, the empty parts left out, else `Track {id}` (as Windows). */
         fun label(id: Int, title: String?, lang: String?, codec: String?, channels: Int?): String {

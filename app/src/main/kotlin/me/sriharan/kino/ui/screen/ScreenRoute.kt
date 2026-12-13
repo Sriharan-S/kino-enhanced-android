@@ -314,6 +314,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 setSyncOffset = m::setSyncOffset,
                 setShowSyncDetails = m::setShowSyncDetails,
                 setVolume = m::setVolume,
+                nudgeVolume = m::nudgeVolume,
                 toggleMute = m::toggleMute,
                 answerBoost = m::answerBoost,
                 setYouTubeControls = controller::setYouTubeControls,

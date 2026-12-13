@@ -328,8 +328,16 @@ class MpvPlayer(context: Context) : Playback {
             fun str(name: String) = runCatching { mpv.getPropertyString("track-list/$i/$name") }.getOrNull()
             val type = str("type") ?: return@mapNotNull null
             val id = str("id")?.toIntOrNull() ?: return@mapNotNull null
-            val label = MediaTrack.label(id, str("title"), str("lang"), str("codec"), str("demux-channel-count")?.toIntOrNull())
-            MediaTrack(id, type, label, str("selected") == "yes", str("external") == "yes")
+            val title = str("title")?.takeIf { it.isNotBlank() }
+            val lang = str("lang")?.takeIf { it.isNotBlank() }
+            val codec = str("codec")?.takeIf { it.isNotBlank() }
+            val channels = str("demux-channel-count")?.toIntOrNull()
+            val label = MediaTrack.label(id, title, lang, codec, channels)
+            MediaTrack(
+                id, type, label, str("selected") == "yes", str("external") == "yes",
+                lang = lang, title = title, codec = codec, channels = channels,
+                forced = str("forced")?.let { it == "yes" },
+            )
         }
     }
 
@@ -365,8 +373,8 @@ class MpvPlayer(context: Context) : Playback {
     fun selectSubtitle(id: Int?) = mpv.setPropertyString("sid", id?.toString() ?: "no")
 
     /** Local look and timing (§1.5, §1.6). */
-    fun applySubtitleStyle(style: SubtitleStyle, offsetMs: Double) {
-        for ((name, value) in style.mpvProperties(offsetMs)) mpv.setPropertyString(name, value)
+    fun applySubtitleStyle(style: SubtitleStyle, offsetMs: Double, picture: Boolean = false) {
+        for ((name, value) in style.mpvProperties(offsetMs, picture)) mpv.setPropertyString(name, value)
     }
 
     fun destroy() {
