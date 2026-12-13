@@ -552,6 +552,22 @@ class ScreenSession(
 
     suspend fun unshareSubtitle(id: String) = send("subs.unshare", obj("id" to id))
 
+    /**
+     * Tracks for everyone (`item.tracks`, docs §13.8, protocol §4.6): sets one part of an item, `audio` or `subtitle`, to a
+     * default and/or a lock (each a track as this device describes it, or "off" for subtitles), or clears it with
+     * [default] and [allowed] both null. Needs `tracks.control` and the feature; the theatre validates the rest.
+     */
+    suspend fun setItemTracks(itemId: String, part: me.sriharan.kino.core.media.TrackPart, default: me.sriharan.kino.core.media.TrackChoice?, allowed: List<me.sriharan.kino.core.media.TrackChoice>?) {
+        val value: JsonElement = if (default == null && allowed == null) JsonNull else JsonObject(
+            mapOf(
+                "default" to (default?.let(me.sriharan.kino.core.media.TrackMatch::toJson) ?: JsonNull),
+                "allowed" to (allowed?.let { JsonArray(it.map(me.sriharan.kino.core.media.TrackMatch::toJson)) } ?: JsonNull),
+            ),
+        )
+        // The nulls matter here (a cleared part, any track allowed), so they are kept.
+        conn.send("item.tracks", JsonObject(mapOf("id" to JsonPrimitive(itemId), part.wire to value)), keepNulls = true)
+    }
+
     /** The host gives a link its length once the player knows it, so the screen can end it (C-14.3). */
     suspend fun setItemDuration(id: String, duration: Double) = send("item.duration", obj("id" to id, "duration" to duration))
 

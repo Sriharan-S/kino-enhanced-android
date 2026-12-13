@@ -28,6 +28,9 @@ object ProtocolInfo {
 
         /** Only `screen.invite` holders get the current code (C-6.11, protocol §4.5). */
         const val INVITE_PERMISSION = "invite.permission"
+
+        /** Tracks for everyone: `item.tracks`, `Item.tracks` and the `tracks.control` permission (docs §13.8). */
+        const val TRACKS_CONTROL = "tracks.control"
     }
 
     /** camelCase keys as sent; unknown keys ignored (forward compatible); nulls left out when writing. */
@@ -63,7 +66,7 @@ data class Item(
     val name: String,
     val duration: Double? = null,
     val url: String? = null,
-    /** Tracks for everyone (feature `tracks.control`, spec §13.8); kept, not applied yet on Android. */
+    /** Tracks for everyone (feature `tracks.control`, spec §13.8), applied by [me.sriharan.kino.core.media.TracksForEveryone]. */
     val tracks: ItemTracks? = null,
 ) {
     val isLocal: Boolean get() = kind == "local"

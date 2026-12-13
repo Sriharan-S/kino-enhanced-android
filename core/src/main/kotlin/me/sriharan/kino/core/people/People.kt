@@ -205,8 +205,21 @@ object People {
         return "Rank $rank · $n permission${if (n == 1) "" else "s"}"
     }
 
-    /** Permissions in catalogue order, as the theatre stores them. */
-    fun ordered(perms: Collection<String>): List<String> = Permissions.catalogue.map { it.key }.filter { it in perms }
+    /**
+     * Permissions in catalogue order, as the theatre stores them, then any this Kino doesn't know, kept as they were:
+     * the theatre stores the list as sent, so leaving one out would take it away (wiki Reference-People-and-Roles §2.1,
+     * "A permission a client doesn't know").
+     */
+    fun ordered(perms: Collection<String>): List<String> {
+        val known = Permissions.catalogue.map { it.key }
+        return known.filter { it in perms } + perms.filter { it !in known }.distinct()
+    }
+
+    /** An override list to send: the choices made in the editor, plus what the viewer had that this Kino doesn't know. */
+    fun keepUnknown(chosen: List<String>, had: List<String>): List<String> {
+        val known = Permissions.catalogue.map { it.key }.toSet()
+        return chosen + had.filter { it !in known && it !in chosen }.distinct()
+    }
 
     // ---- Overrides (§8.4) ------------------------------------------------------------------------
 

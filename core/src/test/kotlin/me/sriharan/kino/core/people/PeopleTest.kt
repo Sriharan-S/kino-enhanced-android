@@ -101,7 +101,7 @@ class PeopleTest {
     }
 
     @Test fun roleDetail() {
-        assertEquals("Rank 900 (built in) · 19 permissions", People.roleDetail(cohostRole))
+        assertEquals("Rank 900 (built in) · 20 permissions", People.roleDetail(cohostRole))
         assertEquals("Rank 0 (everyone) · 3 permissions", People.roleDetail(viewerRole))
         assertEquals("Rank 20 · 1 permission", People.roleDetail(dj))
     }
