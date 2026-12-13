@@ -17,6 +17,12 @@ import java.util.concurrent.TimeUnit
 
 /** App-wide services: one HTTP client, the profile's identity and saved preferences, and the updater. */
 class KinoApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // The run's log file first, so even a crash while starting is written (Android 0.5.0).
+        AppLog.start(this)
+    }
+
     /** 10 s per call, as Windows' HttpClient for the theatre list; theatre calls add their own 3 s limits. */
     val http: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build() }
 

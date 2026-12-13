@@ -37,6 +37,8 @@ object Diag {
             lines.addLast(line)
             while (lines.size > MAX) lines.removeFirst()
         }
+        // Also in the run's log file (Android 0.5.0, as Windows 0.6.1), scrubbed there again.
+        me.sriharan.kino.core.log.KinoLog.write(me.sriharan.kino.core.log.LogLevel.INFO, kind.trim(), text)
     }
 
     fun clear() = synchronized(lines) { lines.clear() }
