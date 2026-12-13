@@ -39,7 +39,7 @@ class PlayerInputTest {
     private val seeks = mutableListOf<Double>()
     private val absolute = mutableListOf<Double>()
     private val skips = mutableListOf<Boolean>()
-    private val volumes = mutableListOf<Double>()
+    private val volumes = mutableListOf<Int>()
     private var mutes = 0
 
     private val item = Item("i1", "local", "The Show S01E01.mkv", 1425.0)
@@ -55,19 +55,20 @@ class PlayerInputTest {
             leave = {}, togglePlay = { toggles++ }, seekTo = { absolute += it }, seekBy = { seeks += it }, openFiles = {},
             pickFor = {}, playItem = {}, sendChat = {}, dismissNotice = {}, toggleFullscreen = { fullscreens++ },
             skip = { skips += it },
-            media = MediaActions(setVolume = { volumes += it }, toggleMute = { mutes++ }),
+            media = MediaActions(nudgeVolume = { volumes += it }, toggleMute = { mutes++ }),
         )
         compose.setContent { KinoTheme(dark = true) { ScreenUi(s, actions) {} } }
         compose.waitForIdle()
     }
 
+    /** Owner 2026-12-12 (C-12.14), as Windows 0.5.0 and the web: a tap never plays or pauses. */
     @Test
-    fun a_tap_on_the_video_plays_or_pauses() {
+    fun a_tap_on_the_video_does_not_play_or_pause() {
         show()
         compose.onNodeWithTag("video").performTouchInput { click(center) }
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        assertEquals(1, toggles)
+        assertEquals(0, toggles)
         assertEquals(0, fullscreens)
     }
 
@@ -109,7 +110,7 @@ class PlayerInputTest {
         assertEquals(2, toggles)
         assertEquals(listOf(5.0, -10.0), seeks)
         assertEquals(listOf(0.0), absolute)
-        assertEquals(listOf(85.0), volumes)
+        assertEquals(listOf(1), volumes) // ↑: one 5% step (stops at 100% until the boost is allowed)
         assertEquals(1, mutes)
         assertEquals(1, fullscreens)
         assertEquals(listOf(true, false), skips)

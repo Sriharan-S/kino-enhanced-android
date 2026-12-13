@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.sriharan.kino.KinoApplication
 import me.sriharan.kino.core.Diag
@@ -575,6 +576,28 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     fun setYouTubeControls(on: Boolean) {
         _youTubeControls.value = on
         youtube.setControls(on)
+    }
+
+    /**
+     * What the player waits for (Windows 0.6.1 `MpvPlayer.IsBusy`, wiki Reference-Player-Layout §14.1): opening a file
+     * or link, or data or a seek while it should play. Never for YouTube's own player (it shows its own spinner).
+     */
+    val busy: StateFlow<Busy> = combine(
+        combine(player.openingFlow, player.bufferingFlow, player.seekingFlow, player.coreIdleFlow) { a, b, c, d -> listOf(a, b, c, d) },
+        player.pausedFlow, player.eofFlow, _youTubeActive,
+    ) { (opening, cache, seeking, idle), paused, eof, yt ->
+        when {
+            yt -> Busy.None
+            opening -> Busy.Loading
+            !paused && (cache || seeking || (idle && !eof)) -> Busy.Buffering
+            else -> Busy.None
+        }
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, Busy.None)
+
+    /** The Chapters list opened: its pictures are taken from the loaded file or link (C-12.16). */
+    fun chapterPictures() {
+        val source = loaded?.second ?: return
+        media.chapterPictures(source.toUri())
     }
 
     /** Paused, from whichever player is current. */

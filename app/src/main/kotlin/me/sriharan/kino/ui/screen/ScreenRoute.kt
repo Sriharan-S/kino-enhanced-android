@@ -234,6 +234,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         )
     }
 
+    val busy by controller.busy.collectAsStateWithLifecycle()
     val state = ScreenUiState(
         screenName = screen?.name ?: "",
         theatreName = theatre?.name ?: "",
@@ -271,6 +272,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         theatreNowMs = people.theatreNowMs,
         actionError = people.error,
         canRename = me.sriharan.kino.core.protocol.ProtocolInfo.Features.NAME_SET in features,
+        busy = busy,
     )
     val m = controller.media
     ScreenUi(
@@ -318,6 +320,9 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 toggleMute = m::toggleMute,
                 answerBoost = m::answerBoost,
                 setYouTubeControls = controller::setYouTubeControls,
+                chapterPictures = controller::chapterPictures,
+                seekChapter = controller::seekTo,
+                toggleRemaining = m::toggleRemaining,
             ),
             people = people.actions,
         ),

@@ -33,6 +33,8 @@ data class PlayerPrefs(
     val subtitles: SubtitleStyle = SubtitleStyle(),
     /** Subtitle key ([SubtitleChoices.offsetKey]) → ms, ±10000; 0 is removed. */
     val subtitleOffsets: Map<String, Double> = emptyMap(),
+    /** The seek row's left time shows the time remaining instead of the time elapsed (C-12.15). */
+    val showRemaining: Boolean = false,
 ) {
     /** The override if there is one, else the defaults; clamped. */
     fun viewFor(key: String?): ViewSettings = ((key?.let { perFile[it] }) ?: defaults).clamped()

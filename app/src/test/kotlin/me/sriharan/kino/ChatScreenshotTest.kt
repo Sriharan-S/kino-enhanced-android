@@ -185,15 +185,28 @@ class ChatScreenshotTest {
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun popupsFullscreen() = overlayShot("chat-popups-fullscreen-dark", chat(overVideo).copy(fullscreen = true), tab = 2)
 
-    /** The ring at its first peak (0.4 s, full opacity), the bars hidden: the outline and ring in each sender's colour. */
+    /**
+     * The attention glow on the video's edge at its first peak (0.4 s, the newest sender's colour), then gone after 2 s;
+     * the bubbles have no outline (owner correction 2026-12-12, §7.3).
+     */
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
-    @Test fun popupsFullscreenRing() {
+    @Test fun popupsFullscreenGlow() {
         compose.mainClock.autoAdvance = false
         setScreen(chat(overVideo.copy(reactions = emptyList())).copy(fullscreen = true, playing = false), tab = 2)
         compose.mainClock.advanceTimeBy(400)
-        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-ring-dark.png")
-        compose.mainClock.advanceTimeBy(2000) // the ring has faded: the outline stays
-        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-outline-dark.png")
+        compose.onNodeWithTag("attention-glow").assertExists()
+        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-glow-dark.png")
+        compose.mainClock.advanceTimeBy(2000)
+        compose.onNodeWithTag("attention-glow").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/screenshots/chat-popups-fullscreen-after-glow-dark.png")
+    }
+
+    /** Windowed, never a glow. */
+    @Test fun noGlowOutsideFullscreen() {
+        compose.mainClock.autoAdvance = false
+        setScreen(chat(overVideo.copy(reactions = emptyList())), tab = 1)
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag("attention-glow").assertDoesNotExist()
     }
 
     /** Bottom right, right-aligned, 16 dp from the video's right edge, newest at the bottom (owner request 2026-12-12). */

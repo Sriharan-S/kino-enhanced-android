@@ -93,8 +93,24 @@ class MediaController(
         if (s == null) flowOf(SessionBits()) else combine(s.subs, s.currentItem, s.self) { subs, item, self -> SessionBits(subs, item, self, true) }
     }
 
-    /** Everything the three sheets and the sync details show. */
-    val ui: StateFlow<MediaUiState> = combine(prefs.value, player.tracksFlow, local, bits, beside) { p, tracks, l, b, near ->
+    /** The Chapters list's pictures (C-12.16). */
+    private val thumbs = me.sriharan.kino.player.ChapterThumbs(context, scope)
+
+    /** The chapters, the one playing and their pictures, for the Chapters button and list. */
+    private val chapterBits = combine(player.chaptersFlow, player.chapterFlow, thumbs.thumbs) { list, now, pics -> Triple(list, now, pics) }
+
+    /** Everything the sheets and the sync details show. */
+    val ui: StateFlow<MediaUiState> = combine(base(), chapterBits) { m, (list, now, pics) ->
+        val rows = me.sriharan.kino.core.media.Chapters.rows(list)
+        m.copy(
+            chapters = if (m.available) rows else emptyList(),
+            chapterNow = now.coerceIn(-1, rows.size - 1),
+            chapterThumbs = pics.mapValues { it.value.path to it.value.aspect },
+            videoAspect = player.videoAspect,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, MediaUiState())
+
+    private fun base() = combine(prefs.value, player.tracksFlow, local, bits, beside) { p, tracks, l, b, near ->
         val item = b.item
         val loaded = l.loaded?.takeIf { it.id == item?.id }
         val key = loaded?.let(PlayerPrefs::mediaKey)
@@ -129,8 +145,10 @@ class MediaController(
             muted = l.muted,
             askBoost = l.askBoostTo != null,
             volumeIndicator = l.indicator,
+            showRemaining = p.showRemaining,
+            canSeek = b.self?.can(Permissions.PLAYBACK_SEEK) == true,
         )
-    }.stateIn(scope, SharingStarted.Eagerly, MediaUiState())
+    }
 
     // ---- The screen's life (ScreenController calls these) ---------------------------------------
 
@@ -150,12 +168,18 @@ class MediaController(
                 }
             }
             launch {
-                s.currentItem.collect { item -> if (item?.id != local.value.loaded?.id) local.update { it.copy(loaded = null, status = null) } }
+                s.currentItem.collect { item ->
+                    if (item?.id != local.value.loaded?.id) {
+                        local.update { it.copy(loaded = null, status = null) }
+                        thumbs.cancel() // another item: its pictures' work stops
+                    }
+                }
             }
         }
     }
 
     fun detach() {
+        thumbs.cancel()
         watching?.cancel()
         watching = null
         session.value = null
@@ -301,6 +325,18 @@ class MediaController(
     // ---- Audio track ----------------------------------------------------------------------------
 
     fun selectAudio(id: Int) = player.selectAudio(id)
+
+    // ---- Chapters and the time ------------------------------------------------------------------
+
+    /** The Chapters list opened: its pictures are taken now (once per file) from [source], the item's file or link. */
+    fun chapterPictures(source: Uri) {
+        val loaded = local.value.loaded?.takeIf { it.id == session.value?.currentItem?.value?.id } ?: return
+        val rows = me.sriharan.kino.core.media.Chapters.rows(player.chaptersFlow.value)
+        thumbs.ensure(PlayerPrefs.mediaKey(loaded), source, rows, player.mediaDuration)
+    }
+
+    /** A tap on the left time: elapsed or remaining, remembered (C-12.15). */
+    fun toggleRemaining() = prefs.update { it.copy(showRemaining = !it.showRemaining) }
 
     // ---- Picture and sound ----------------------------------------------------------------------
 

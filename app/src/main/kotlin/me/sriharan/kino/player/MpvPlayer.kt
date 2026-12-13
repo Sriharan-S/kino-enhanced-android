@@ -36,6 +36,24 @@ class MpvPlayer(context: Context) : Playback {
     private val _eof = MutableStateFlow(false)
     private val _error = MutableStateFlow<String?>(null)
     private val _loads = MutableStateFlow(0)
+    private val _seeking = MutableStateFlow(false)
+    private val _coreIdle = MutableStateFlow(false)
+    private val _opening = MutableStateFlow(false)
+    private val _chapters = MutableStateFlow<List<Pair<Double, String?>>>(emptyList())
+    private val _chapter = MutableStateFlow(-1)
+
+    /** libmpv opens a file or link (from load until it is loaded or fails). */
+    val openingFlow: StateFlow<Boolean> = _opening.asStateFlow()
+    val seekingFlow: StateFlow<Boolean> = _seeking.asStateFlow()
+
+    /** Playback has stopped by itself (waiting for data or a decoder) even though it isn't paused. */
+    val coreIdleFlow: StateFlow<Boolean> = _coreIdle.asStateFlow()
+
+    /** The loaded file's chapters (start, title), read when it loads or its chapter list changes. */
+    val chaptersFlow: StateFlow<List<Pair<Double, String?>>> = _chapters.asStateFlow()
+
+    /** libmpv's chapter number playing, or -1. */
+    val chapterFlow: StateFlow<Int> = _chapter.asStateFlow()
 
     /** Seconds into the loaded file, or null when nothing is loaded. */
     val positionFlow: StateFlow<Double?> = _position.asStateFlow()
@@ -127,9 +145,20 @@ class MpvPlayer(context: Context) : Playback {
         mpv.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         mpv.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
         mpv.observeProperty("video-params/aspect", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+        mpv.observeProperty("seeking", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        mpv.observeProperty("core-idle", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        mpv.observeProperty("chapter", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+        mpv.observeProperty("chapter-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
         mpv.addObserver(object : MPVLib.EventObserver {
             override fun eventProperty(property: String) {
-                if (property == "track-list") _tracks.value = readTracks()
+                when (property) {
+                    "track-list" -> _tracks.value = readTracks()
+                    "chapter-list" -> _chapters.value = chapters()
+                }
+            }
+
+            override fun eventProperty(property: String, value: Long) {
+                if (property == "chapter") _chapter.value = value.toInt()
             }
 
             override fun eventProperty(property: String, value: Double) {
@@ -145,10 +174,13 @@ class MpvPlayer(context: Context) : Playback {
                     "pause" -> _paused.value = value
                     "paused-for-cache" -> _buffering.value = value
                     "eof-reached" -> _eof.value = value
+                    "seeking" -> _seeking.value = value
+                    "core-idle" -> _coreIdle.value = value
                 }
             }
 
             override fun eventEndFile(reason: Int, error: Int) {
+                _opening.value = false
                 if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) {
                     // Names the codec when libmpv said which one failed, else what its error means (C-15.2, C-14.11).
                     _error.value = synchronized(problems) { problems.endFile(isLink, error) }
@@ -159,6 +191,8 @@ class MpvPlayer(context: Context) : Playback {
             override fun event(eventId: Int) {
                 if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
                     Diag.add("player", "file loaded")
+                    _opening.value = false
+                    _chapters.value = chapters()
                     _loads.value++
                 }
             }
@@ -219,6 +253,9 @@ class MpvPlayer(context: Context) : Playback {
             return
         }
         Diag.add("player", if (uri.scheme == "http" || uri.scheme == "https") "load a link" else "load a file")
+        _opening.value = true
+        _chapters.value = emptyList()
+        _chapter.value = -1
         mpv.command(arrayOf("loadfile", target, "replace"))
     }
 
@@ -232,6 +269,9 @@ class MpvPlayer(context: Context) : Playback {
 
     fun stop() {
         mpv.command(arrayOf("stop"))
+        _opening.value = false
+        _chapters.value = emptyList()
+        _chapter.value = -1
         _position.value = null
         _duration.value = null
     }

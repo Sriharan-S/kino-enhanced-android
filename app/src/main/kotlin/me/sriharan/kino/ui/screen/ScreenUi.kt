@@ -94,6 +94,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
 import me.sriharan.kino.core.media.VideoTaps
 import me.sriharan.kino.core.media.LocalFile
 import me.sriharan.kino.core.media.RelativeSeek
@@ -166,7 +170,13 @@ data class ScreenUiState(
     val actionError: String? = null,
     /** The theatre has `name.set` (C-3.2): your own Viewers row offers Change name…. */
     val canRename: Boolean = false,
+    // ---- Lead, 0.5.0 ----
+    /** What the player waits for: the spinner in the middle of the video (Windows 0.6.1). */
+    val busy: Busy = Busy.None,
 )
+
+/** What the player waits for (wiki Reference-Player-Layout §14.1): nothing, a file or link opening, or data or a seek. */
+enum class Busy { None, Loading, Buffering }
 
 class ScreenActions(
     val leave: () -> Unit,
@@ -202,11 +212,7 @@ class ScreenActions(
 )
 
 /** hh:mm:ss, as every Kino client shows times (C-12.12). */
-fun clock(seconds: Double?): String {
-    if (seconds == null || !seconds.isFinite()) return "--:--:--"
-    val t = seconds.toLong().coerceAtLeast(0)
-    return "%02d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60)
-}
+fun clock(seconds: Double?): String = me.sriharan.kino.core.media.TimeText.clock(seconds)
 
 /** The screen in portrait: video on top, its controls, then the Viewers, Playlist and Chat tabs (C-23.6.3). */
 @Composable
@@ -246,23 +252,22 @@ private fun shortcut(s: Shortcut, repeat: Boolean, state: ScreenUiState, actions
 }
 
 /**
- * Taps on the video (wiki Reference-Player-Layout §12, as a click on Windows and the web): one tap plays or pauses for
- * everyone (with `playback.toggle`) once no second tap follows; a double tap on the left or right third seeks 10 s back
- * or forward (with `playback.seek`, C-12.8, [VideoTaps]), elsewhere it toggles fullscreen; neither plays or pauses.
- * Buttons and overlays over the video keep their own taps.
+ * Taps on the video (wiki Reference-Player-Layout §12): a single tap never plays or pauses (owner 2026-12-12, C-12.14, as
+ * Windows 0.5.0 and the web; play and pause are the button, Space, K and the media controls); in fullscreen it shows or
+ * hides the bars ([onTap]). A double tap on the left or right third seeks 10 s back or forward (with `playback.seek`,
+ * C-12.8, [VideoTaps]), elsewhere it toggles fullscreen; neither plays or pauses. Buttons and overlays keep their taps.
  */
 @Composable
-private fun Modifier.videoTaps(state: ScreenUiState, actions: ScreenActions, onAnyTap: () -> Boolean = { true }): Modifier {
+private fun Modifier.videoTaps(state: ScreenUiState, actions: ScreenActions, onTap: () -> Unit = {}): Modifier {
     val current by rememberUpdatedState(state)
     val act by rememberUpdatedState(actions)
-    val gate by rememberUpdatedState(onAnyTap)
+    val tap by rememberUpdatedState(onTap)
     return pointerInput(Unit) {
         detectTapGestures(
-            onTap = { if (gate() && current.canToggle && current.item != null) act.togglePlay() },
+            onTap = { tap() },
             onDoubleTap = { at ->
-                gate()
-                val tap = VideoTaps.doubleTap(at.x, size.width.toFloat(), current.canSeek, current.item != null)
-                val seek = VideoTaps.seekOf(tap)
+                val t = VideoTaps.doubleTap(at.x, size.width.toFloat(), current.canSeek, current.item != null)
+                val seek = VideoTaps.seekOf(t)
                 if (seek != null) act.seekBy(seek) else act.toggleFullscreen()
             },
         )
@@ -300,6 +305,8 @@ private fun ScreenBody(state: ScreenUiState, actions: ScreenActions, initialTab:
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).testTag("video").videoTaps(state, actions)) {
                 video()
                 SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(8.dp))
+                VolumeIndicator(state.media.volumeIndicator, Modifier.align(Alignment.TopStart).padding(8.dp))
+                BusyIndicator(state.busy, Modifier.align(Alignment.Center))
                 VideoMessage(state, actions)
                 ChatOverlay(state.chatUi, actions.chat, openChat)
                 PeopleBanners(state, actions, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
@@ -423,15 +430,17 @@ private fun FullscreenVideo(
     val chatInset by animateDpAsState(if (shown) barDp else 0.dp, tween(200), label = "chatInset")
     var area by remember { mutableStateOf(IntSize.Zero) }
     Box(
-        // While the bars are hidden a tap only brings them back (the web); while they show it plays or pauses.
+        // A tap shows the hidden bars, or hides them while playing (never plays or pauses, C-12.14).
         Modifier.fillMaxSize().onSizeChanged { area = it }.background(Color.Black).videoTaps(state, actions) {
-            val wasShown = shown
-            shown = true
+            shown = !shown || !state.playing || sheetOpen
             lastInput = System.nanoTime()
-            wasShown
         },
     ) {
         video()
+        // The attention glow on the video's edge (§7.3): above the video, below the bars and the pop-ups.
+        AttentionGlow(state.chatUi.pops, rememberAnimationsOn())
+        BusyIndicator(state.busy, Modifier.align(Alignment.Center))
+        VolumeIndicator(state.media.volumeIndicator, Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = if (shown) 72.dp else 16.dp))
         // Under the top bar while it shows (Windows: y 16 + the bar's height).
         SyncDetails(state.media, state.zone, state.pingMs, Modifier.padding(start = 16.dp, top = if (shown) 72.dp else 16.dp))
         VideoMessage(state, actions)
@@ -461,7 +470,7 @@ private fun FullscreenVideo(
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 8.dp).onSizeChanged { barHeight = it.height }) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 4.dp).onSizeChanged { barHeight = it.height }.testTag("fullscreen-controls")) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true, openSheet = openSheet, panel = panel) }
             }
         }
@@ -478,47 +487,26 @@ private fun TopLine(state: ScreenUiState, actions: ScreenActions) {
         IconButton(onClick = actions.leave) { Icon(KinoIcons.leave, "Leave") }
         Column(Modifier.weight(1f)) {
             Text(state.item?.name ?: state.screenName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val line = if (state.reconnecting) "Reconnecting… (playback continues)" else "${state.screenName} · ${state.theatreName}"
-            Text(
-                line,
-                style = MaterialTheme.typography.bodySmall,
-                color = when {
-                    state.reconnecting -> LocalKinoColors.current.warning
-                    state.fullscreen -> Color(0xFFE6E1E9)
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        // The room pill: viewers and ping, as on Windows and the web.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(KinoIcons.viewers, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("${state.viewers.size}", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(8.dp).clip(CircleShape).background(bandColour(state.pingMs)))
-                Spacer(Modifier.width(4.dp))
-                Text(state.pingMs?.let { "${it.roundToInt()} ms" } ?: "– ms", style = MaterialTheme.typography.labelLarge)
+            if (state.reconnecting) {
+                Text("Reconnecting… (playback continues)", style = MaterialTheme.typography.bodySmall, color = LocalKinoColors.current.warning, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        // The room pill (Windows 0.5.0): "Screen · Theatre · 42 ms"; the viewer count is on the Viewers tab.
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape, modifier = Modifier.padding(start = 8.dp).widthIn(max = 280.dp)) {
+            Text(
+                roomPill(state.screenName, state.theatreName, state.pingMs),
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
         // Screen settings, shown to everyone (read-only without permission), as on the web.
         IconButton(onClick = { overlays.open = PeopleOverlay.Settings }) { Icon(KinoIcons.settings, "Screen settings") }
     }
 }
 
-/** Good ≤ 100 ms, fair ≤ 250 ms, poor above (wiki Reference-Lobby-and-Screens §3.4). */
-@Composable
-private fun bandColour(ms: Double?): Color {
-    val k = LocalKinoColors.current
-    return when {
-        ms == null -> MaterialTheme.colorScheme.outline
-        ms <= 100 -> k.latencyGood
-        ms <= 250 -> k.latencyFair
-        else -> k.latencyPoor
-    }
-}
+/** The room pill's text: "Movie night · Aurora · 42 ms" ("– ms" before the first measure). */
+fun roomPill(screen: String, theatre: String, pingMs: Double?): String =
+    listOf(screen, theatre, pingMs?.let { "${it.roundToInt()} ms" } ?: "– ms").filter { it.isNotBlank() }.joinToString(" · ")
 
 /** What the video area says (wiki Reference-Playlist-and-Media §9.2). */
 @Composable
@@ -559,71 +547,149 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
     }
 }
 
+/**
+ * The controls under the video (portrait) or over its bottom edge (fullscreen). Owner request 2026-12-13: fullscreen's
+ * bottom controls took most of a phone's landscape screen (Material's tall slider, the times on their own line, a 56 dp
+ * button), so they are now one slim seek row (the times beside a 3 dp bar, [SeekBar]) and one row of buttons, 48 dp
+ * touch targets throughout ([fullscreenControlsHeight]: 76 dp, 21% of a 360 dp landscape phone). Below 560 dp wide the
+ * buttons take 40 dp, and below 460 dp the 10-second skips go (the seek bar stays), so no button is squeezed out.
+ */
 @Composable
 private fun Controls(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean = false, openSheet: (MediaSheet) -> Unit, panel: PanelTabs? = null) {
     BoxWithConstraints {
-        // Fullscreen with the panel open leaves the video narrow: below 560 dp the icon buttons take 40 dp, not 48, and
-        // below 460 dp the 10-second skips go (the seek bar stays), so the row never squeezes a button out.
         val compact = maxWidth < 560.dp
+        val skips = maxWidth >= 460.dp
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (compact) 40.dp else 48.dp) {
-            ControlsBody(state, actions, onScrim, openSheet, panel, skips = maxWidth >= 460.dp)
+            Column(Modifier.padding(horizontal = if (onScrim) 8.dp else 12.dp)) {
+                SeekRow(state, actions, onScrim)
+                ButtonRow(state, actions, onScrim, openSheet, panel, compact, skips)
+            }
         }
     }
 }
 
+/** The seek row: the time (elapsed or remaining, a tap switches), the slim bar, the length; [SEEK_VISUAL_HEIGHT] tall. */
 @Composable
-private fun ControlsBody(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean, openSheet: (MediaSheet) -> Unit, panel: PanelTabs?, skips: Boolean) {
+private fun SeekRow(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean) {
     val duration = state.duration ?: state.item?.duration
     var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.position) { if (!dragging) dragValue = (state.position ?: 0.0).toFloat() }
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        Slider(
-            value = dragValue.coerceIn(0f, (duration ?: 1.0).toFloat().coerceAtLeast(1f)),
-            onValueChange = { dragging = true; dragValue = it },
-            onValueChangeFinished = { dragging = false; actions.seekTo(dragValue.toDouble()) },
-            valueRange = 0f..(duration ?: 1.0).toFloat().coerceAtLeast(1f),
-            enabled = state.canSeek && duration != null,
-            // The played part in primary, the rest quiet (as the web's seek bar), not Material's orchid default.
-            colors = SliderDefaults.colors(
-                inactiveTrackColor = if (onScrim) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-            modifier = Modifier.semantics { contentDescription = "Position" },
+    var dragValue by remember { mutableStateOf(0.0) }
+    val shownAt = if (dragging) dragValue else state.position
+    val remaining = state.media.showRemaining
+    val label = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+    Row(Modifier.fillMaxWidth().height(SEEK_VISUAL_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            me.sriharan.kino.core.media.TimeText.left(shownAt, duration, remaining),
+            Modifier.tallTouch(SEEK_VISUAL_HEIGHT)
+                .clickable(onClickLabel = me.sriharan.kino.core.media.TimeText.leftAction(remaining), onClick = actions.media.toggleRemaining)
+                .semantics { contentDescription = me.sriharan.kino.core.media.TimeText.leftName(remaining) }
+                .padding(horizontal = 4.dp).wrapContentHeight(),
+            style = label,
         )
-        Row(Modifier.padding(horizontal = 4.dp)) {
-            Text(clock(if (dragging) dragValue.toDouble() else state.position), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.weight(1f))
-            Text(clock(duration), style = MaterialTheme.typography.labelMedium)
+        SeekBar(
+            value = shownAt ?: 0.0,
+            max = duration ?: 1.0,
+            enabled = state.canSeek && duration != null,
+            onDrag = { dragging = true; dragValue = it },
+            onDone = { dragging = false; actions.seekTo(it) },
+            // The played part in primary, the rest quiet (as the web's seek bar).
+            played = MaterialTheme.colorScheme.primary,
+            rest = if (onScrim) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+        )
+        Text(clock(duration), Modifier.padding(horizontal = 4.dp).semantics { contentDescription = "Length " + clock(duration) }, style = label)
+    }
+}
+
+/**
+ * Lays the content out [visual] tall but gives it a 48 dp touch area (centred), so a control on a slim row keeps a
+ * full-size target without making the row taller (Compose takes touches outside a parent's bounds).
+ */
+internal fun Modifier.tallTouch(visual: Dp, touch: Dp = 48.dp): Modifier = layout { measurable, constraints ->
+    val t = touch.roundToPx()
+    val v = visual.roundToPx()
+    val p = measurable.measure(constraints.copy(minHeight = t, maxHeight = t))
+    layout(p.width, v) { p.place(0, (v - t) / 2) }
+}
+
+/** The buttons: subtitles, audio, chapters · −10 s, play, +10 s · (fullscreen: the panel's tabs |) picture, fullscreen. */
+@Composable
+private fun ButtonRow(state: ScreenUiState, actions: ScreenActions, onScrim: Boolean, openSheet: (MediaSheet) -> Unit, panel: PanelTabs?, compact: Boolean, skips: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SubtitlesButton(state.media, openSheet)
+        AudioButton(state.media, openSheet)
+        ChaptersButton(state.media, openSheet, compact = compact || panel != null)
+        Spacer(Modifier.weight(1f))
+        if (skips) IconButton(onClick = { actions.seekBy(-10.0) }, enabled = state.canSeek) { Icon(KinoIcons.back10, "Back 10 seconds") }
+        FilledIconButton(
+            onClick = actions.togglePlay,
+            enabled = state.canToggle && state.item != null,
+            shape = if (state.playing) CircleShape else RoundedCornerShape(if (onScrim) 12.dp else 16.dp),
+            // Fullscreen: 40 dp inside its 48 dp target, so the row stays one button tall; portrait keeps 56 dp.
+            modifier = if (onScrim) Modifier.size(40.dp) else Modifier.size(56.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
+        ) { Icon(if (state.playing) KinoIcons.pause else KinoIcons.play, if (state.playing) "Pause" else "Play", Modifier.size(if (onScrim) 24.dp else 28.dp)) }
+        if (skips) IconButton(onClick = { actions.seekBy(10.0) }, enabled = state.canSeek) { Icon(KinoIcons.forward10, "Forward 10 seconds") }
+        Spacer(Modifier.weight(1f))
+        // Fullscreen only: the side panel's tabs, then a divider (in portrait the tab row is right below).
+        if (panel != null) {
+            PanelTabButtons(state, panel)
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(LocalContentColor.current.copy(alpha = 0.3f)))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SubtitlesButton(state.media, openSheet)
-            AudioButton(state.media, openSheet)
-            Spacer(Modifier.weight(1f))
-            if (skips) IconButton(onClick = { actions.seekBy(-10.0) }, enabled = state.canSeek) { Icon(KinoIcons.back10, "Back 10 seconds") }
-            FilledIconButton(
-                onClick = actions.togglePlay,
-                enabled = state.canToggle && state.item != null,
-                shape = if (state.playing) CircleShape else RoundedCornerShape(16.dp),
-                modifier = Modifier.size(56.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) { Icon(if (state.playing) KinoIcons.pause else KinoIcons.play, if (state.playing) "Pause" else "Play", Modifier.size(28.dp)) }
-            if (skips) IconButton(onClick = { actions.seekBy(10.0) }, enabled = state.canSeek) { Icon(KinoIcons.forward10, "Forward 10 seconds") }
-            Spacer(Modifier.weight(1f))
-            // Fullscreen only: the side panel's tabs, then a divider (in portrait the tab row is right below).
-            if (panel != null) {
-                PanelTabButtons(state, panel)
-                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(LocalContentColor.current.copy(alpha = 0.3f)))
-            }
-            PictureButton(state.media, openSheet)
-            IconButton(onClick = actions.toggleFullscreen) {
-                Icon(
-                    if (state.fullscreen) KinoIcons.exitFullScreen else KinoIcons.fullScreen,
-                    if (state.fullscreen) "Exit fullscreen" else "Fullscreen",
-                )
-            }
+        PictureButton(state.media, openSheet)
+        IconButton(onClick = actions.toggleFullscreen) {
+            Icon(
+                if (state.fullscreen) KinoIcons.exitFullScreen else KinoIcons.fullScreen,
+                if (state.fullscreen) "Exit fullscreen" else "Fullscreen",
+            )
         }
     }
+}
+
+/** The fullscreen bottom bar's height: the seek row, one 48 dp row of buttons and 4 dp under it. */
+val fullscreenControlsHeight: Dp = SEEK_VISUAL_HEIGHT + 48.dp + 4.dp
+
+/**
+ * The spinner in the middle of the video (Windows 0.6.1, wiki Reference-Player-Layout §14.1): a 56 dp circle of black at
+ * 55% with a 32 dp white ring, shown 300 ms after the player starts waiting (so quick seeks never flash it), and after 2 s
+ * "Buffering…" (or "Loading…" while a file or link opens) on a dark pill under it. Gone as soon as playback goes on;
+ * takes no touches.
+ */
+@Composable
+private fun BusyIndicator(busy: Busy, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    var words by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        shown = false
+        words = false
+        if (busy == Busy.None) return@LaunchedEffect
+        delay(300)
+        shown = true
+        delay(1700)
+        words = true
+    }
+    if (!shown || busy == Busy.None) return
+    val text = if (busy == Busy.Loading) "Loading…" else "Buffering…"
+    Column(modifier.semantics { contentDescription = text; liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(56.dp).background(Color(0x8C000000), CircleShape), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
+        }
+        if (words) {
+            Text(text, Modifier.padding(top = 8.dp).background(Color(0x8C000000), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
+                color = Color.White, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/** "Volume 85%", "Volume 150% (boost)" or "Muted" at the top left of the video for a moment (Windows 0.6.0, C-16.9). */
+@Composable
+private fun VolumeIndicator(text: String?, modifier: Modifier = Modifier) {
+    if (text == null) return
+    Text(
+        text,
+        modifier.background(Color(0xB0202020), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        color = Color.White, style = MaterialTheme.typography.labelLarge,
+    )
 }
 
 /**

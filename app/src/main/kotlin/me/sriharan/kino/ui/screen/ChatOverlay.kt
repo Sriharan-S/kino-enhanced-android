@@ -88,8 +88,8 @@ private val ReactionBox = 120.dp
 /**
  * What lies over the video (wiki Reference-Chat-and-Notices §6.3 and §7): reactions rising along the bottom and fading,
  * and chat pop-ups at the bottom right (owner request 2026-12-12, [ChatPops]), right-aligned, 16 dp from the right and
- * the bottom. [bottomInset] keeps both above the fullscreen bar while it shows. In [fullscreen] each bubble gets the
- * outline and pulsing ring in the sender's colour. [onPopsSize] reports the pop-ups' size (px), so the notices can
+ * the bottom. [bottomInset] keeps both above the fullscreen bar while it shows. In fullscreen the video's edge glows
+ * ([AttentionGlow]); the bubbles themselves have no outline. [onPopsSize] reports the pop-ups' size (px), so the notices can
  * sit above them. Reactions never take touches; a tap on a pop-up opens the chat, a long press offers to mute.
  */
 @Composable
@@ -107,7 +107,7 @@ fun ChatOverlay(
             val gifMaxH = min(120.dp, maxHeight * 0.45f)
             Column(
                 // Taller than the video (three pop-ups in the small portrait video): it grows upwards and the oldest is cut
-                // off at the top, so the newest always shows. In fullscreen the rings, not the bubbles, are 16 dp in.
+                // off at the top, so the newest always shows.
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = ChatPops.MARGIN.dp, bottom = ChatPops.MARGIN.dp + bottomInset)
                     .wrapContentHeight(Alignment.Bottom, unbounded = true)
@@ -132,7 +132,7 @@ fun ChatOverlay(
 
 /** Android's "Remove animations" (animator scale 0) is Windows' "Animation effects" off: no rise, the same fade. */
 @Composable
-private fun rememberAnimationsOn(): Boolean {
+internal fun rememberAnimationsOn(): Boolean {
     val resolver = LocalContext.current.contentResolver
     return remember(resolver) { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
 }
@@ -187,9 +187,7 @@ private fun BoxWithConstraintsScope.Reaction(r: FloatingReaction, popsWidthPx: I
 /**
  * One pop-up (owner design 2026-12-08, the same on every platform): a flat dark bubble with the sender's avatar (their
  * initial on their colour), their name in that colour, and the message (up to 3 lines) or the GIF (at most 160 × 120).
- * A tap opens the chat; a long press offers "Mute pop-ups from <name>". In [fullscreen] (owner request 2026-12-12,
- * [ChatPops]): a 2 dp outline in the sender's colour, and around it a 3 dp ring in that colour at 45 % that pulses and
- * fades ([popRing]); flat colours, no blur.
+ * A tap opens the chat; a long press offers "Mute pop-ups from <name>".
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -201,10 +199,10 @@ private fun Pop(m: ChatMessage, gifMaxH: Dp, openChat: () -> Unit, fullscreen: B
     val said = if (m.gif != null) "$name sent a GIF" else "$name: ${m.text ?: ""}"
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(BubbleRadius)
-    Box(if (fullscreen) Modifier.popRing(colour, animations) else Modifier) {
+    // The bubble looks the same in fullscreen: the attention glow is on the video's edge ([AttentionGlow], owner 2026-12-12).
+    Box {
         Row(
             Modifier.clip(shape).background(Bubble)
-                .then(if (fullscreen) Modifier.border(ChatPops.OUTLINE_WIDTH.dp, colour, shape) else Modifier)
                 .combinedClickable(
                     onClickLabel = "Open the chat",
                     onClick = openChat,
@@ -243,33 +241,3 @@ private fun Pop(m: ChatMessage, gifMaxH: Dp, openChat: () -> Unit, fullscreen: B
 
 /** The bubble's corner radius (§7.4). */
 private val BubbleRadius = 16.dp
-
-/**
- * The fullscreen ring (wiki Reference-Chat-and-Notices §7.3, [ChatPops.ringOpacity]): a 3 dp margin round the bubble,
- * drawn as a flat stroke in the sender's [colour] at 45 %, its opacity following the pulse from when the bubble first
- * shows in fullscreen. Frame time, not an animation spec, so "Remove animations" still shows it for 1.6 s (without the
- * pulse). Once its life is over the margin stays empty, leaving the outline.
- */
-@Composable
-private fun Modifier.popRing(colour: Color, animations: Boolean): Modifier {
-    var ms by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        val life = ChatPops.ringLifeMs(animations)
-        val t0 = withFrameNanos { it }
-        while (ms < life) withFrameNanos { ms = (it - t0) / 1_000_000 }
-    }
-    val ring = Color(ChatPops.ringColour(colour.toArgb().toLong() and 0xFFFFFFFFL))
-    return drawBehind {
-        val opacity = ChatPops.ringOpacity(ms, animations)
-        if (opacity <= 0f) return@drawBehind
-        val w = ChatPops.RING_WIDTH.dp.toPx()
-        val radius = BubbleRadius.toPx() + w / 2
-        drawRoundRect(
-            color = ring.copy(alpha = ring.alpha * opacity),
-            topLeft = Offset(w / 2, w / 2),
-            size = Size(size.width - w, size.height - w),
-            cornerRadius = CornerRadius(radius, radius),
-            style = Stroke(width = w),
-        )
-    }.padding(ChatPops.RING_WIDTH.dp)
-}

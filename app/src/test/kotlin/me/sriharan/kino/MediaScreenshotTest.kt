@@ -119,6 +119,34 @@ class MediaScreenshotTest {
         MediaUiState(available = false, youTube = true, youTubeControls = true),
     )
 
+    /** The volume boosted: the value and the zone in the caution colour (Windows 0.6.0). */
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun audioSheetBoosted() = sheet("sheet-audio-boost-dark", MediaSheet.Audio, media.copy(volume = 150.0))
+
+    /** Subtitles off: timing and look greyed out, with the reason. */
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun subtitlesSheetOff() = sheet(
+        "sheet-subtitles-off-dark", MediaSheet.Subtitles,
+        media.copy(subShown = SubChoice.Off, subApplies = me.sriharan.kino.core.media.SubtitleOptions.of(false, showing = false, picture = false)),
+    )
+
+    /** A picture subtitle track: colour, outline and box greyed out; size and position on. */
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun subtitlesSheetPicture() = sheet(
+        "sheet-subtitles-picture-dark", MediaSheet.Subtitles,
+        media.copy(subApplies = me.sriharan.kino.core.media.SubtitleOptions.of(false, showing = true, picture = true)),
+    )
+
+    /** The Chapters list: placeholders in the video's shape (the pictures come from the player). */
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun chaptersSheet() = sheet(
+        "sheet-chapters-dark", MediaSheet.Chapters,
+        media.copy(
+            chapters = me.sriharan.kino.core.media.Chapters.rows(listOf(0.0 to "Opening titles", 754.0 to "The train", 3600.0 to null)),
+            chapterNow = 1, canSeek = true, videoAspect = 2.39,
+        ),
+    )
+
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun pictureSheet() = sheet("sheet-picture-dark", MediaSheet.Picture)
 

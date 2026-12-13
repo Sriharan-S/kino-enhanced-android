@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -140,7 +141,8 @@ fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -
                 TextButton(onClick = actions.openAnother) { Text("Open a file") }
             }
             val videoBox = if (state.landscape) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-            Box(videoBox.background(Color.Black).pointerInput(Unit) { detectTapGestures(onTap = { actions.toggle() }) }) {
+            // A tap on the video does nothing alone either (C-12.14, as Windows 0.5.0): the play button plays or pauses.
+            Box(videoBox.background(Color.Black)) {
                 video()
                 state.error?.let { e ->
                     Column(
@@ -171,26 +173,23 @@ fun SoloScreen(state: SoloUiState, actions: SoloActions, video: @Composable () -
 private fun SoloControls(state: SoloUiState, actions: SoloActions) {
     val duration = state.duration
     var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.position) { if (!dragging) dragValue = (state.position ?: 0.0).toFloat() }
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        val max = (duration ?: 1.0).toFloat().coerceAtLeast(1f)
-        Slider(
-            value = dragValue.coerceIn(0f, max),
-            onValueChange = { dragging = true; dragValue = it },
-            onValueChangeFinished = { dragging = false; actions.seekTo(dragValue.toDouble()) },
-            valueRange = 0f..max,
-            enabled = duration != null,
-            colors = SliderDefaults.colors(
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-            modifier = Modifier.semantics { contentDescription = "Position" },
-        )
-        Row(Modifier.padding(horizontal = 4.dp)) {
-            Text(clock(if (dragging) dragValue.toDouble() else state.position), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.weight(1f))
-            Text(clock(duration), style = MaterialTheme.typography.labelMedium)
+    var dragValue by remember { mutableStateOf(0.0) }
+    Column(Modifier.padding(horizontal = 12.dp)) {
+        // The same slim seek row as in a screen: the times beside the bar.
+        val label = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Row(Modifier.fillMaxWidth().height(me.sriharan.kino.ui.screen.SEEK_VISUAL_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+            Text(clock(if (dragging) dragValue else state.position), Modifier.padding(horizontal = 4.dp), style = label)
+            me.sriharan.kino.ui.screen.SeekBar(
+                value = (if (dragging) dragValue else state.position) ?: 0.0,
+                max = duration ?: 1.0,
+                enabled = duration != null,
+                onDrag = { dragging = true; dragValue = it },
+                onDone = { dragging = false; actions.seekTo(it) },
+                played = MaterialTheme.colorScheme.primary,
+                rest = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            )
+            Text(clock(duration), Modifier.padding(horizontal = 4.dp), style = label)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { actions.seekBy(-10.0) }) { Icon(KinoIcons.back10, "Back 10 seconds") }

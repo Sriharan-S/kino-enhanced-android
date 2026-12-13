@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import me.sriharan.kino.core.ReleaseDefaults
+import me.sriharan.kino.core.media.ChapterRow
+import me.sriharan.kino.core.media.Chapters
 import me.sriharan.kino.core.media.FitMode
 import me.sriharan.kino.core.media.MediaTrack
 import me.sriharan.kino.core.media.PlayerPrefs
@@ -106,6 +111,18 @@ data class MediaUiState(
     val isHost: Boolean = false,
     val drift: Double = 0.0,
     val rate: Double = 1.0,
+    // ---- Chapters, the time, permissions (lead, 0.5.0) ----
+    /** The item's chapters (C-12.16), the one playing (-1 before the first) and the pictures taken so far. */
+    val chapters: List<ChapterRow> = emptyList(),
+    val chapterNow: Int = -1,
+    /** Chapter index → the picture's file and its shape. */
+    val chapterThumbs: Map<Int, Pair<String, Double>> = emptyMap(),
+    /** The picture's shape, for the placeholders until the pictures are there. */
+    val videoAspect: Double? = null,
+    /** The seek row's left time shows the time remaining (C-12.15). */
+    val showRemaining: Boolean = false,
+    /** `playback.seek`: a chapter tap seeks for everyone. */
+    val canSeek: Boolean = false,
 ) {
     /** Subtitles are on (the button is highlighted, as on the web). */
     val subtitlesOn: Boolean get() = subShown != SubChoice.Off
@@ -136,10 +153,15 @@ class MediaActions(
     val toggleMute: () -> Unit = {},
     val answerBoost: (Boolean) -> Unit = {},
     val setYouTubeControls: (Boolean) -> Unit = {},
+    /** The Chapters list: its pictures, and a tap on a row (a seek for everyone). */
+    val chapterPictures: () -> Unit = {},
+    val seekChapter: (Double) -> Unit = {},
+    /** A tap on the left time: elapsed or remaining. */
+    val toggleRemaining: () -> Unit = {},
 )
 
 /** The player's sheets: Picture and sound was split into Picture and Audio (Windows 0.6.0, owner 2026-12-13). */
-enum class MediaSheet { Subtitles, Audio, Picture }
+enum class MediaSheet { Subtitles, Audio, Picture, Chapters }
 
 /** On a phone the player's menus are bottom sheets (C-23.6.3). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,6 +184,7 @@ fun MediaSheetContent(sheet: MediaSheet, m: MediaUiState, a: MediaActions, onDon
             MediaSheet.Subtitles -> SubtitlesSheet(m, a)
             MediaSheet.Audio -> AudioSheet(m, a, onDone)
             MediaSheet.Picture -> PictureSheet(m, a)
+            MediaSheet.Chapters -> ChaptersSheet(m, a, onDone)
         }
     }
 }
@@ -494,6 +517,82 @@ fun PictureButton(m: MediaUiState, open: (MediaSheet) -> Unit) {
     IconButton(onClick = { open(MediaSheet.Picture) }) {
         Icon(KinoIcons.pictureAndSound, "Picture", tint = if (m.pictureChanged) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
     }
+}
+
+/** The Chapters button (C-12.16): the icon and the chapter playing (not in [compact] rows); only with chapters. */
+@Composable
+fun ChaptersButton(m: MediaUiState, open: (MediaSheet) -> Unit, compact: Boolean) {
+    if (m.chapters.isEmpty()) return
+    val name = Chapters.buttonName(m.chapters, m.chapterNow)
+    if (compact) {
+        IconButton(onClick = { open(MediaSheet.Chapters) }) { Icon(ChapterIcon, name) }
+        return
+    }
+    TextButton(
+        onClick = { open(MediaSheet.Chapters) },
+        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = androidx.compose.material3.LocalContentColor.current),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.semantics { contentDescription = name },
+    ) {
+        Icon(ChapterIcon, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            Chapters.buttonText(m.chapters, m.chapterNow), Modifier.widthIn(max = 140.dp), maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+/**
+ * The Chapters list (Windows 0.6.0/0.6.1, wiki Reference-Player-Layout §9a): every chapter with its picture (160 dp wide,
+ * as tall as its own shape; a placeholder in the video's shape until it's there), its time and its name; the one playing
+ * in bold. A tap seeks there for everyone (with `playback.seek`) and closes the list.
+ */
+@Composable
+private fun ChaptersSheet(m: MediaUiState, a: MediaActions, onDone: () -> Unit) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { a.chapterPictures() }
+    SheetTitle(Chapters.title(m.chapters.size, m.canSeek))
+    m.chapters.forEach { r -> ChapterRowView(r, r.index == m.chapterNow, m, if (m.canSeek) ({ a.seekChapter(r.time); onDone() }) else null) }
+}
+
+@Composable
+private fun ChapterRowView(r: ChapterRow, current: Boolean, m: MediaUiState, onClick: (() -> Unit)?) {
+    val thumb = m.chapterThumbs[r.index]
+    val height = Chapters.thumbHeight(Chapters.THUMB_WIDTH, thumb?.second ?: m.videoAspect)
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.selectable(current, role = Role.Button, onClick = onClick) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = r.accessibleName }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(Chapters.THUMB_WIDTH.dp).height(height.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+            if (thumb != null) {
+                val bitmap = androidx.compose.runtime.remember(thumb.first) { android.graphics.BitmapFactory.decodeFile(thumb.first)?.asImageBitmap() }
+                if (bitmap != null) androidx.compose.foundation.Image(bitmap, null, Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            }
+        }
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(r.timeText, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(r.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, fontWeight = if (current) FontWeight.SemiBold else null,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A chapters glyph (three bars, Material Symbols' "segment" shape), drawn here: the web's set has none. */
+val ChapterIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("chapters", 24.dp, 24.dp, 24f, 24f).apply {
+        fun bar(x: Float, y: Float, w: Float) = addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M${x + 1} ${y}h${w - 2}a1 1 0 0 1 0 2h-${w - 2}a1 1 0 0 1 0-2z",
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        )
+        bar(3f, 6f, 18f)
+        bar(9f, 11f, 12f)
+        bar(3f, 16f, 18f)
+    }.build()
 }
 
 private fun round(v: Double, step: Double) = (v / step).roundToInt() * step
