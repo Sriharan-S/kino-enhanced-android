@@ -57,10 +57,30 @@ data class Anchor(
 }
 
 @Serializable
-data class Item(val id: String, val kind: String, val name: String, val duration: Double? = null, val url: String? = null) {
+data class Item(
+    val id: String,
+    val kind: String,
+    val name: String,
+    val duration: Double? = null,
+    val url: String? = null,
+    /** Tracks for everyone (feature `tracks.control`, spec §13.8); kept, not applied yet on Android. */
+    val tracks: ItemTracks? = null,
+) {
     val isLocal: Boolean get() = kind == "local"
     val isYouTube: Boolean get() = kind == "youtube"
 }
+
+/** The host's track choice for one item (spec §13.8). A track is an object or "off" (subtitles), kept as JSON. */
+@Serializable
+data class TrackPolicy(
+    val default: JsonElement? = null,
+    val allowed: List<JsonElement>? = null,
+    val rev: Long = 0,
+    val by: String? = null,
+)
+
+@Serializable
+data class ItemTracks(val audio: TrackPolicy? = null, val subtitle: TrackPolicy? = null)
 
 @Serializable
 data class ViewerInfo(
@@ -119,6 +139,8 @@ data class ScreenInfo(
      * `lobby.nowPlaying`: the setting isn't offered there.
      */
     val showNowPlaying: Boolean? = null,
+    /** Maximum YouTube height (a number) or "auto" (feature `youtube.quality`, spec §15.6); kept, not applied yet. */
+    val youtubeQuality: JsonElement? = null,
 ) {
     val isPrivate: Boolean get() = visibility == "private"
 }
