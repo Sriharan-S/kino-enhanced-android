@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import me.sriharan.kino.core.chat.ChatQuiet
+import me.sriharan.kino.core.chat.ReactionUse
+import me.sriharan.kino.core.chat.Reactions
 import me.sriharan.kino.core.identity.Profiles
 
 /**
@@ -24,8 +26,20 @@ class ChatPrefs(context: Context, profile: String = Profiles.DEFAULT) {
 
     fun saveQuiet() = prefs.edit { putString(KEY_QUIET, quiet.toJson()) }
 
+    /** How often this profile sent each reaction (wiki Reference-Chat-and-Notices §6.2), for the quick bar. */
+    var reactionUses: Map<String, ReactionUse>
+        get() = Reactions.parseUses(prefs.getString(KEY_REACTIONS, null))
+        set(value) = prefs.edit { putString(KEY_REACTIONS, Reactions.usesToJson(value)) }
+
+    /** The picker's skin tone: 0 none, 1–5 light to dark. */
+    var emojiTone: Int
+        get() = prefs.getInt(KEY_TONE, 0).coerceIn(0, Reactions.TONES.size - 1)
+        set(value) = prefs.edit { putInt(KEY_TONE, value.coerceIn(0, Reactions.TONES.size - 1)) }
+
     private companion object {
         const val KEY_QUIET = "chatQuiet"
+        const val KEY_REACTIONS = "reactionUses"
+        const val KEY_TONE = "emojiTone"
         const val OLD_KEY_GIPHY = "giphyApiKey"
     }
 }

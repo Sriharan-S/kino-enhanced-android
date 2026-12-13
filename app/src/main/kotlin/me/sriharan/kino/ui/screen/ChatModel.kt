@@ -14,6 +14,10 @@ import kotlinx.serialization.SerializationException
 import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.SessionEvent
 import me.sriharan.kino.core.chat.ChatRules
+import me.sriharan.kino.core.chat.EmojiCatalog
+import me.sriharan.kino.core.chat.Reactions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.sriharan.kino.core.chat.GiphyClient
 import me.sriharan.kino.core.chat.GiphyKeyRejectedException
 import me.sriharan.kino.core.net.HttpStatusException
@@ -44,6 +48,14 @@ class ChatModel(
     private val scope: CoroutineScope,
     private val giphyKey: String?,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    /** Wall-clock time (Unix ms) for when a reaction was last used. */
+    private val wallClock: () -> Long = System::currentTimeMillis,
+    /** Where the emoji list is read (off the main thread); tests pass their own. */
+    private val readEmoji: suspend () -> EmojiCatalog = { withContext(Dispatchers.Default) { EmojiCatalog.builtIn } },
+    /** The theatre's features (the welcome's); tests pass their own. */
+    private val features: kotlinx.coroutines.flow.Flow<List<String>> = s.features,
+    /** Sends a reaction (the session's `react`); tests pass their own. */
+    private val sendReaction: suspend (String) -> Unit = { s.react(it) },
 ) {
     private val screenId = s.screenId
     private val _state = MutableStateFlow(ChatUiState(quiet = prefs.quiet.forScreen(screenId), gifSearch = !giphyKey.isNullOrBlank()))
@@ -65,11 +77,31 @@ class ChatModel(
         closeGifs = ::closeGifs,
         searchGifs = ::searchGifs,
         sendGif = ::sendGif,
+        openEmoji = ::openEmoji,
+        closeEmoji = ::closeEmoji,
+        searchEmoji = ::searchEmoji,
+        setTone = ::setTone,
+        pickEmoji = ::pickEmoji,
     )
+
+    /** The counts are read once per screen and kept here as they change. */
+    private var uses = prefs.reactionUses
+    private var emojiJob: Job? = null
+
+    init {
+        _state.update { it.copy(quickBar = Reactions.quickBar(uses, anyEmoji = false)) }
+    }
 
     /** Follows the session: permissions and chat-mute, live messages, reactions and errors. */
     suspend fun run(): Unit = coroutineScope {
         launch { s.self.collect(::onSelf) }
+        // Entering the screen (the welcome's features): any emoji, and the quick bar for this theatre.
+        launch {
+            features.collect { f ->
+                val any = Reactions.FEATURE in f
+                _state.update { it.copy(anyEmoji = any, quickBar = Reactions.quickBar(uses, any), emoji = it.emoji?.takeIf { any }) }
+            }
+        }
         s.events.collect { e ->
             when (e) {
                 is SessionEvent.ChatReceived -> onMessage(e.message)
@@ -127,9 +159,17 @@ class ChatModel(
         }
     }
 
+    /**
+     * The chat comes into view or goes (a tab, the fullscreen panel). Going, the GIF and emoji pickers close first
+     * (Windows 0.6.2: no picker is left behind a closed panel), so it opens again without them.
+     */
     private fun setInView(visible: Boolean) {
         inView = visible
         if (visible) _state.update { it.copy(unread = 0) }
+        else {
+            closeGifs()
+            closeEmoji()
+        }
     }
 
     private fun openChat() = _state.update { it.copy(pops = emptyList(), unread = 0) }
@@ -151,9 +191,46 @@ class ChatModel(
         }
     }
 
+    /** A quick-bar reaction: sent and counted; the bar isn't worked out again, so no button moves under the finger. */
     private fun react(emoji: String) {
         lastChatAction = clock()
-        scope.launch { runCatching { s.react(emoji) } }
+        uses = Reactions.record(uses, emoji, wallClock())
+        prefs.reactionUses = uses
+        scope.launch { runCatching { sendReaction(emoji) } }
+    }
+
+    // ---- The emoji picker (§6.2) ------------------------------------------------------------------
+
+    private fun openEmoji() {
+        if (!_state.value.anyEmoji) return
+        closeGifs()
+        _state.update { it.copy(emoji = EmojiPickerState(catalog = it.emoji?.catalog, tone = prefs.emojiTone)) }
+        if (_state.value.emoji?.catalog != null) return
+        emojiJob?.cancel()
+        emojiJob = scope.launch {
+            val catalog = runCatching { readEmoji() }.getOrNull() ?: return@launch
+            _state.update { st -> st.emoji?.let { st.copy(emoji = it.copy(catalog = catalog)) } ?: st }
+        }
+    }
+
+    private fun closeEmoji() {
+        emojiJob?.cancel()
+        _state.update { it.copy(emoji = null) }
+    }
+
+    private fun searchEmoji(query: String) = _state.update { st -> st.emoji?.let { st.copy(emoji = it.copy(query = query)) } ?: st }
+
+    private fun setTone(tone: Int) {
+        prefs.emojiTone = tone
+        _state.update { st -> st.emoji?.let { st.copy(emoji = it.copy(tone = prefs.emojiTone)) } ?: st }
+    }
+
+    /** A pick: sent, counted, the picker closes and the quick bar is worked out again. */
+    private fun pickEmoji(emoji: String) {
+        if (!Reactions.isOneEmoji(emoji)) return
+        react(emoji)
+        closeEmoji()
+        _state.update { it.copy(quickBar = Reactions.quickBar(uses, it.anyEmoji)) }
     }
 
     private fun sendGif(gif: Gif) {
@@ -185,6 +262,7 @@ class ChatModel(
     // ---- GIF search (§5) --------------------------------------------------------------------------
 
     private fun openGifs() {
+        closeEmoji()
         _state.update { it.copy(gifs = GifPickerState()) }
         load("", debounce = false)
     }

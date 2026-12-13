@@ -64,8 +64,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.chat.ChatRules
+import me.sriharan.kino.core.chat.EmojiEntry
+import me.sriharan.kino.core.chat.Reactions
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.input.ImeAction
 import me.sriharan.kino.core.protocol.ChatMessage
 import me.sriharan.kino.ui.KinoIcons
 import me.sriharan.kino.ui.theme.LocalKinoColors
@@ -182,7 +189,11 @@ internal fun ChatTab(state: ScreenUiState, actions: ScreenActions) {
             Text(it, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         // The picker lies where the reaction bar is, as the web's card covers the bottom of the panel (§3.1).
-        if (chat.gifs != null && chat.gifSearch) GifPicker(chat.gifs, ca) else ReactionBar(chat, ca)
+        when {
+            chat.gifs != null && chat.gifSearch -> GifPicker(chat.gifs, ca)
+            chat.emoji != null -> EmojiPicker(chat.emoji, ca)
+            else -> ReactionBar(chat, ca)
+        }
         val allowed = chat.canSend && !chat.muted
         val gifsAllowed = chat.canGif && !chat.muted
         val cleaned = ChatRules.clean(text)
@@ -300,12 +311,16 @@ private fun MessageRow(
     }
 }
 
-/** The eight reactions, spread across the tab between the messages and the input (§6.2). */
+/**
+ * The quick bar (§6.2): the eight reactions this profile sends most (the legacy eight for a new profile), spread across
+ * the tab between the messages and the input, then More reactions (the emoji picker) where the theatre lists
+ * `react.emoji` and you may react.
+ */
 @Composable
 private fun ReactionBar(chat: ChatUiState, ca: ChatActions) {
     val enabled = chat.canReact && !chat.muted
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        for (emoji in ScreenSession.REACTIONS) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (emoji in chat.quickBar) {
             TextButton(
                 onClick = { ca.react(emoji) },
                 enabled = enabled,
@@ -316,7 +331,115 @@ private fun ReactionBar(chat: ChatUiState, ca: ChatActions) {
                 Text(emoji, fontSize = 20.sp, modifier = Modifier.alpha(if (enabled) 1f else 0.38f))
             }
         }
+        if (chat.anyEmoji && enabled) {
+            IconButton(onClick = ca.openEmoji, modifier = Modifier.weight(1f)) { Icon(KinoIcons.emoji, "More reactions") }
+        }
     }
+}
+
+/**
+ * The emoji picker (§6.2), where the reaction bar is (as the GIF picker): Reactions, the six skin tones, a search by
+ * name (every word starts a word of the name; Send on the keyboard sends the first match), the nine categories, then
+ * every group's emoji. A pick sends it, counts it and closes the picker.
+ */
+@Composable
+private fun EmojiPicker(e: EmojiPickerState, ca: ChatActions) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().heightIn(max = 360.dp)
+            .semantics { contentDescription = "Reactions" },
+    ) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Reactions", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = ca.closeEmoji) { Icon(KinoIcons.close, "Close") }
+            }
+            Column(Modifier.padding(end = 8.dp)) { EmojiPickerBody(e, ca) }
+        }
+    }
+}
+
+@Composable
+private fun EmojiPickerBody(e: EmojiPickerState, ca: ChatActions) {
+    val catalog = e.catalog
+    val results = remember(catalog, e.query) { catalog?.search(e.query) ?: emptyList() }
+    val pick = { entry: EmojiEntry -> ca.pickEmoji(Reactions.withTone(entry, e.tone)) }
+    // Skin tones: a raised hand without a tone, then light to dark; the chosen one is outlined.
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Reactions.TONES.forEachIndexed { i, tone ->
+            val on = i == e.tone
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                    .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+                    .clickable(onClickLabel = Reactions.TONE_NAMES[i]) { ca.setTone(i) }
+                    .semantics { contentDescription = Reactions.TONE_NAMES[i]; selected = on },
+                contentAlignment = Alignment.Center,
+            ) { Text("✋$tone", fontSize = 20.sp) }
+        }
+    }
+    TextField(
+        value = e.query,
+        onValueChange = ca.searchEmoji,
+        placeholder = { Text("Search emoji by name") },
+        leadingIcon = { Icon(KinoIcons.search, null) },
+        singleLine = true,
+        shape = RoundedCornerShape(24.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { results.firstOrNull()?.let(pick) }),
+        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
+    if (catalog == null) {
+        Text("Loading…", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    if (e.query.isBlank()) {
+        // The nine categories, each shown by its first emoji: a tap scrolls to its heading.
+        val starts = remember(catalog) { catalog.groups.runningFold(0) { at, g -> at + 1 + g.emoji.size } }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            catalog.groups.forEachIndexed { i, g ->
+                Box(
+                    Modifier.weight(1f).height(40.dp).clickable(onClickLabel = g.name) { scope.launch { grid.scrollToItem(starts[i]) } }
+                        .semantics { contentDescription = g.name },
+                    contentAlignment = Alignment.Center,
+                ) { Text(g.emoji.first().emoji, fontSize = 18.sp) }
+            }
+        }
+    } else if (results.isEmpty()) {
+        Text(
+            "No emoji called “${e.query.trim()}”.", Modifier.padding(vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(44.dp),
+        state = grid,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp).padding(top = 4.dp),
+    ) {
+        if (e.query.isBlank()) {
+            for (g in catalog.groups) {
+                item(key = "h:" + g.name, span = { GridItemSpan(maxLineSpan) }) {
+                    Text(g.name, Modifier.padding(top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(g.emoji, key = { it.emoji }) { EmojiCell(it, e.tone, pick) }
+            }
+        } else {
+            items(results, key = { it.emoji }) { EmojiCell(it, e.tone, pick) }
+        }
+    }
+}
+
+@Composable
+private fun EmojiCell(entry: EmojiEntry, tone: Int, pick: (EmojiEntry) -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "React") { pick(entry) }
+            .semantics { contentDescription = entry.name },
+        contentAlignment = Alignment.Center,
+    ) { Text(Reactions.withTone(entry, tone), fontSize = 24.sp) }
 }
 
 /** The GIF picker (§5.2): search, with the results in three columns. */
