@@ -97,6 +97,22 @@ class InviteNameNowPlayingTest {
         compose.onRoot().captureRoboImage("build/screenshots/invite-settings-viewer-dark.png")
     }
 
+    /** The host may leave without closing the screen (Windows 0.6.1): Leave the screen… next to Close screen…. */
+    @Test
+    fun the_host_can_leave_without_closing_the_screen() {
+        var left = 0
+        compose.setContent { KinoTheme(dark = true) { SettingsContent(state("v1"), PeopleActions(), {}, leave = { left++ }) } }
+        compose.onNodeWithText("Leave the screen…").performClick()
+        assertEquals(1, left)
+        compose.onNodeWithText("Close screen…").assertExists()
+    }
+
+    @Test
+    fun only_the_host_sees_leave_the_screen_there() {
+        compose.setContent { KinoTheme(dark = true) { SettingsContent(state("v2"), PeopleActions(), {}) } }
+        compose.onAllNodesWithText("Leave the screen…").assertCountEquals(0)
+    }
+
     @Test
     fun settings_show_the_code_to_the_host() {
         compose.setContent { KinoTheme(dark = true) { SettingsContent(state("v1"), PeopleActions(), {}) } }
@@ -104,12 +120,13 @@ class InviteNameNowPlayingTest {
         compose.onNodeWithText("New code…").assertExists()
     }
 
-    // ---- C-3.2: Change name… on your own row, on theatres with name.set -------------------------------------------
+    // ---- C-3.2: Change your name… from your own card, on theatres with name.set (Windows 0.6.0) ------------------
 
     @Test
-    fun change_name_is_on_your_own_row_only() {
+    fun change_name_is_on_your_own_card_only() {
         viewers(state("v2"))
-        compose.onAllNodesWithText("Change name…").assertCountEquals(1) // Ben's row, not Asha's
+        compose.onAllNodesWithText("Change your name…").assertCountEquals(1) // Ben's card, not Asha's
+        compose.onAllNodesWithText("Change name…").assertCountEquals(0) // the separate button is gone
         compose.onRoot().captureRoboImage("build/screenshots/name-change-button-dark.png")
         // It opens the lobby's name dialog (NameDialog; a text field in a dialog window never idles under Robolectric,
         // so the dialog itself is covered by the lobby's tests).
@@ -118,7 +135,7 @@ class InviteNameNowPlayingTest {
     @Test
     fun no_change_name_on_a_theatre_without_name_set() {
         viewers(state("v2", canRename = false))
-        compose.onAllNodesWithText("Change name…").assertCountEquals(0)
+        compose.onAllNodesWithText("Change your name…").assertCountEquals(0)
     }
 
     // ---- C-4.8: the setting, and the lobby's line ---------------------------------------------------------------
