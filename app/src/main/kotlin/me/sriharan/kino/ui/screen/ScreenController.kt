@@ -26,6 +26,8 @@ import me.sriharan.kino.core.SessionEnd
 import me.sriharan.kino.core.SessionEvent
 import me.sriharan.kino.core.media.BesideSubtitles
 import me.sriharan.kino.core.media.FolderMedia
+import me.sriharan.kino.core.media.GoogleDrive
+import me.sriharan.kino.core.log.KinoLog
 import me.sriharan.kino.core.media.Incoming
 import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.LinkAnswer
@@ -108,6 +110,10 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     /** Subtitle files that came with videos (name → URI), for "Next to the video" (C-17.2); per screen. */
     private val _beside = MutableStateFlow<List<Pair<String, String>>>(emptyList())
 
+    /** This viewer's own links for the screen's link items (item id → link; C-14.13), kept in the profile's prefs. */
+    private val _ownLinks = MutableStateFlow<Map<String, me.sriharan.kino.core.media.OwnLink>>(emptyMap())
+    val ownLinks: StateFlow<Map<String, me.sriharan.kino.core.media.OwnLink>> = _ownLinks.asStateFlow()
+
     /** Item id → this device's file for it (§5.2). */
     private val _mapping = MutableStateFlow<Map<String, LocalFile>>(emptyMap())
     val mapping: StateFlow<Map<String, LocalFile>> = _mapping.asStateFlow()
@@ -170,7 +176,13 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             player.errorFlow.collectLatest { e ->
                 if (e != PlaybackProblems.LINK_FAILED) return@collectLatest
                 val url = player.loadedLink ?: return@collectLatest
-                val reason = runCatching { LinkProbe.explain(app.http, url) }.getOrNull() ?: return@collectLatest
+                val reason = runCatching {
+                    if (GoogleDrive.isDrive(url)) {
+                        // Drive's own reason (not public, download limit, virus scan, gone), read from its page (Windows 0.6.1).
+                        val answer = LinkProbe.probe(app.http, url, GoogleDrive.TIMEOUT_MS, GoogleDrive.PAGE_BYTES)
+                        GoogleDrive.explain(GoogleDrive.classify(answer)) ?: LinkProbe.explain(answer)
+                    } else LinkProbe.explain(app.http, url)
+                }.getOrNull() ?: return@collectLatest
                 Diag.add("player", "link failed: ${reason.substringBefore(':').take(40)}")
                 player.explainLinkError(url, reason)
             }
@@ -213,8 +225,11 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
      */
     fun playLinkAlone(text: String) {
         if (_session.value != null) return
-        val url = Solo.link(text) ?: return
+        val given = Solo.link(text) ?: return
         if (YouTube.videoId(text) != null) return
+        // A Drive share link plays its direct link (Windows 0.6.0); a folder can't play.
+        if (GoogleDrive.isFolder(given)) return lobbyNotice(GoogleDrive.FOLDER_TEXT)
+        val url = GoogleDrive.directLink(given) ?: given
         val uri = url.toUri()
         startAlone(SoloState(LinkName.forUrl(url), uri, isFile = false, checking = true))
         viewModelScope.launch {
@@ -227,7 +242,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             Diag.add("media", "link alone: ${answer.kind}${if (answer.fileName == null) "" else ", named by the server"}")
             val now = _solo.value ?: return@launch
             if (now.uri != uri) return@launch // something else plays by now
-            _solo.value = now.copy(title = LinkName.forUrl(url, answer.fileName), checking = false)
+            val title = if (GoogleDrive.isDrive(url) && answer.fileName == null) GoogleDrive.FALLBACK_NAME else LinkName.forUrl(url, answer.fileName)
+            _solo.value = now.copy(title = title, checking = false)
         }
     }
 
@@ -340,6 +356,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _session.value?.screenId == screenId && _theatre.value?.id == theatreId
 
     override suspend fun join(found: ResolvedScreen, name: String, password: String?) {
+        KinoLog.ui("join a screen on ${found.theatre.name}${if (password != null) " (with a password)" else ""}")
         leave(sendReason = false)
         val s = ScreenSession.joinResolved(found.api, app.identity, playback, found.screen, name, password, localNow)
         val carry = handOverSolo()
@@ -348,6 +365,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     }
 
     override suspend fun create(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String) {
+        KinoLog.ui("create a screen on ${theatre.name}")
         leave(sendReason = false)
         val (s, created) = ScreenSession.create(api, app.identity, playback, req, name, localNow)
         app.prefs.rememberScreen(created.screenId)
@@ -362,6 +380,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     /** Leave button: back to the lobby. */
     fun leaveNow() {
+        KinoLog.ui("leave the screen")
         viewModelScope.launch { leave(sendReason = false) }
     }
 
@@ -387,6 +406,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _candidates.value = emptyList()
         _beside.value = emptyList()
         _manual.value = emptyMap() // item ids are per screen
+        _ownLinks.value = emptyMap()
         _mapping.value = emptyMap()
         _progress.value = null
         noticeStack.clear()
@@ -403,7 +423,17 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         resumeDismissed.clear()
         _theatre.value = theatre
         media.attach(s)
+        _ownLinks.value = app.prefs.ownLinks.forScreen(s.screenId)
         attached = viewModelScope.launch {
+            // An item that left the playlist takes its own link with it (Windows 0.6.0).
+            launch {
+                s.playlist.collect { items ->
+                    val ids = items.map { it.id }.toSet()
+                    if (_ownLinks.value.keys.all { it in ids }) return@collect
+                    app.prefs.ownLinks = app.prefs.ownLinks.keepOnly(s.screenId, ids)
+                    _ownLinks.value = app.prefs.ownLinks.forScreen(s.screenId)
+                }
+            }
             launch {
                 s.events.collect { e ->
                     if (e is SessionEvent.Closed) {
@@ -421,7 +451,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     MediaMatch.autoMap(items, files, keep)
                 }.collect { _mapping.value = it }
             }
-            launch { combine(s.currentItem, _mapping) { item, map -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
+            launch { combine(s.currentItem, _mapping, _ownLinks) { item, map, _ -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
             launch { player.loadsFlow.collect { onFileLoaded(s) } }
             // A same-named subtitle file that came with the current item's file (C-17.2): offered under Subtitles.
             launch {
@@ -494,7 +524,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         useYouTube(s, false)
         val source: String? = when {
             item.isLocal -> map[item.id]?.path
-            else -> item.url
+            // This viewer's own link (C-14.13), else the shared one; a Drive share link plays its direct link (0.6.1).
+            else -> _ownLinks.value[item.id]?.url ?: item.url?.let { GoogleDrive.directLink(it) ?: it }
         }
         s.fileMismatch = item.isLocal && map[item.id]?.let { MediaMatch.compare(item, it) == MatchKind.MISMATCH } == true
         if (source == null) {
@@ -630,9 +661,22 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     /** Match my files…: these files become candidates for the playlist's items; nothing is added (§5.3). */
     fun matchFiles(uris: List<Uri>) = offer(uris, add = false)
 
+    /** Match my files… or Match a folder… is reading files (its button shows a spinner, Windows 0.6.1). */
+    private val _matching = MutableStateFlow(false)
+    val matching: StateFlow<Boolean> = _matching.asStateFlow()
+
+    private inline fun <T> matchingWhile(on: Boolean, block: () -> T): T {
+        if (on) _matching.value = true
+        try {
+            return block()
+        } finally {
+            if (on) _matching.value = false
+        }
+    }
+
     /** Add folder… (add) or Match a folder… (match only): the folder's top-level media files, in natural order (§4.2). */
     fun offerFolder(tree: Uri, add: Boolean) {
-        viewModelScope.launch {
+        viewModelScope.launch { matchingWhile(!add) {
             val listing = FolderFiles.list(app, tree)
             keepBeside(listing.subtitles.map { it.name to it.ref.toString() })
             val files = listing.media
@@ -641,14 +685,16 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 return@launch
             }
             offerNow(files.map { it.ref }, add, names = files.map { it.name })
-        }
+        } }
     }
 
     private fun offer(uris: List<Uri>, add: Boolean) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val media = withoutSubtitles(uris)
-            if (media.isNotEmpty()) offerNow(media, add) else showNotice(FolderMedia.SUBTITLES_KEPT)
+            matchingWhile(!add) {
+                val media = withoutSubtitles(uris)
+                if (media.isNotEmpty()) offerNow(media, add) else showNotice(FolderMedia.SUBTITLES_KEPT)
+            }
         }
     }
 
@@ -768,6 +814,11 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         addLink(url, openNow = false, announce = true)
     }
 
+    /** Why something opened alone can't play, in the lobby's message card. */
+    private fun lobbyNotice(text: String) {
+        _ended.tryEmit(text)
+    }
+
     /** A timed notice from outside the controller (what was shared couldn't be used). */
     fun say(text: String) = showNotice(text)
 
@@ -791,14 +842,16 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     /**
      * Add a link (wiki Reference-Playlist-and-Media §4.4, as the web): a YouTube video (with its title, §14.2) or a
-     * direct link (named by its server's file name, else its path or host, [linkName]; the host's player fills in its
-     * length, §13). **Open now**, or
-     * nothing playing yet, plays it after the current item; otherwise it goes at the end.
+     * direct link (checked by [checkLink]: a Google Drive share link becomes its direct link, the server names it).
+     * **Open now**, or nothing playing yet, plays it after the current item; otherwise it goes at the end. With [done]
+     * (the dialog, which stays open while it checks), a refusal goes there instead of a notice; done(null) is success.
      */
-    fun addLink(text: String, openNow: Boolean, announce: Boolean = false) {
+    fun addLink(text: String, openNow: Boolean, announce: Boolean = false, done: ((String?) -> Unit)? = null) {
         val s = _session.value ?: return
         val t = text.trim()
         if (!LinkItems.isAddable(t)) return
+        KinoLog.ui("${if (openNow) "open now" else "add"} a link: ${me.sriharan.kino.core.log.LogText.url(t)}")
+        val fail: (String) -> Unit = { msg -> if (done != null) done(msg) else showNotice(msg) }
         viewModelScope.launch {
             try {
                 val id = YouTube.videoId(t)
@@ -810,36 +863,100 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     else s.addToPlaylist(listOf(ScreenSession.NewItem.youTube(id, name)))
                     if (announce) showNotice(Incoming.addedLink(name))
                 } else {
-                    if (t.length > LinkName.THEATRE_MAX_URL) return@launch showNotice(LinkName.TOO_LONG)
-                    val name = linkName(t)
+                    val checked = checkLink(t, quiet = done != null)
+                    if (checked is Checked.No) return@launch fail(checked.why)
+                    checked as Checked.Ok
                     if (_session.value !== s) return@launch // left or switched screens meanwhile
-                    if (playNow) s.loadUrl(t, name, null) else s.addToPlaylist(listOf(ScreenSession.NewItem.link(t, name)))
-                    if (announce) showNotice(Incoming.addedLink(name))
+                    if (playNow) s.loadUrl(checked.url, checked.name, null) else s.addToPlaylist(listOf(ScreenSession.NewItem.link(checked.url, checked.name)))
+                    if (announce) showNotice(Incoming.addedLink(checked.name))
                 }
+                done?.invoke(null)
             } catch (e: Exception) {
-                showNotice(friendlyError(e))
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                fail(friendlyError(e))
             }
         }
     }
 
+    /** A link checked before it is added or used: the link to share and its name, or why it can't be used. */
+    private sealed interface Checked {
+        data class Ok(val url: String, val name: String) : Checked
+        data class No(val why: String) : Checked
+    }
+
     /**
-     * A direct link's name (Windows 0.4.1, wiki Reference-Playlist-and-Media §4.4, §13.2): its server is asked once
-     * ([LinkProbe], at most 4 s, "Checking the link…" meanwhile) and the file name it gives (`Content-Disposition`, as
-     * Google Drive sends it) wins; else the path or host ([LinkName]). Never refused here: libmpv tries it, and a link
-     * that doesn't play says why then.
+     * Checks a direct link (Windows 0.4.1–0.6.1, wiki Reference-Playlist-and-Media §4.4, §13.2): too long or a Drive
+     * folder is refused; a Google Drive share link becomes its direct download link, which is probed "as a browser" and
+     * refused with Drive's reason when Drive won't serve it ([GoogleDrive]); any other link is asked once ([LinkProbe],
+     * at most 4 s) and named by the file name its server gives, else its path or host ([LinkName]). Never refused for a
+     * slow or silent server: libmpv tries it, and a link that doesn't play says why then. [quiet]: no progress line (the
+     * dialog shows its own spinner).
      */
-    private suspend fun linkName(url: String): String {
-        _progress.value = LinkProbe.CHECKING
-        val answer = try {
-            LinkProbe.probe(app.http, url, LinkProbe.ADD_TIMEOUT_MS)
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            LinkAnswer(LinkKind.UNKNOWN)
+    private suspend fun checkLink(url: String, quiet: Boolean = false): Checked {
+        if (url.length > LinkName.THEATRE_MAX_URL) return Checked.No(LinkName.TOO_LONG)
+        if (GoogleDrive.isFolder(url)) return Checked.No(GoogleDrive.FOLDER_TEXT)
+        if (!quiet) _progress.value = LinkProbe.CHECKING
+        try {
+            val drive = try {
+                GoogleDrive.resolve(app.http, url)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                null
+            }
+            if (drive != null) {
+                drive.problem?.let { return Checked.No(it) }
+                val name = drive.answer.fileName?.let { LinkName.forUrl(drive.url, it) } ?: GoogleDrive.FALLBACK_NAME
+                return Checked.Ok(drive.url, name)
+            }
+            val answer = try {
+                LinkProbe.probe(app.http, url, LinkProbe.ADD_TIMEOUT_MS)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                LinkAnswer(LinkKind.UNKNOWN)
+            }
+            Diag.add("media", "link added: ${answer.kind}${if (answer.fileName == null) "" else ", named by the server"}")
+            return Checked.Ok(url, LinkName.forUrl(url, answer.fileName))
         } finally {
-            _progress.value = null
+            if (!quiet) _progress.value = null
         }
-        Diag.add("media", "link added: ${answer.kind}${if (answer.fileName == null) "" else ", named by the server"}")
-        return LinkName.forUrl(url, answer.fileName)
+    }
+
+    // ---- Your own link for a link item (C-14.13) -------------------------------------------------
+
+    /**
+     * Use my own link…'s Use this link: checked as Add a link checks it (a YouTube link is refused), then kept for this
+     * screen and item on this device; the current item reloads with it. [done] gets null, or why it can't be used.
+     */
+    fun setOwnLink(item: Item, text: String, done: (String?) -> Unit) {
+        val s = _session.value ?: return
+        val t = text.trim()
+        if (YouTube.videoId(t) != null) return done(me.sriharan.kino.core.media.OwnLinks.NO_YOUTUBE)
+        if (!LinkItems.isAddable(t)) return done("Enter a full https link to the video file.")
+        KinoLog.ui("use my own link for a playlist row: ${me.sriharan.kino.core.log.LogText.url(t)}")
+        viewModelScope.launch {
+            val checked = try {
+                checkLink(t, quiet = true)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Checked.No(friendlyError(e))
+            }
+            if (checked is Checked.No) return@launch done(checked.why)
+            checked as Checked.Ok
+            if (_session.value !== s) return@launch
+            val link = me.sriharan.kino.core.media.OwnLink(checked.url, checked.name, System.currentTimeMillis())
+            app.prefs.ownLinks = app.prefs.ownLinks.set(s.screenId, item.id, link)
+            _ownLinks.value = app.prefs.ownLinks.forScreen(s.screenId)
+            showNotice(me.sriharan.kino.core.media.OwnLinks.using(checked.name))
+            done(null)
+        }
+    }
+
+    /** Use the shared link: forgets this viewer's own link for [item]; the current item reloads with the shared one. */
+    fun useSharedLink(item: Item) {
+        val s = _session.value ?: return
+        KinoLog.ui("use the shared link for a playlist row")
+        app.prefs.ownLinks = app.prefs.ownLinks.remove(s.screenId, item.id)
+        _ownLinks.value = app.prefs.ownLinks.forScreen(s.screenId)
     }
 
     // ---- Your name (C-3.2) -----------------------------------------------------------------------
@@ -881,13 +998,18 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                 personalOffsetMs = s?.engine?.personalOffsetMs ?: 0.0,
             )
             val count = Diag.count
-            val text = Diag.text(header)
+            val logName = me.sriharan.kino.core.log.KinoLog.file?.name
+            // The run's log file (Android 0.5.0): named in the header; its end, and the previous run's end when that
+            // run crashed, follow the diagnostics.
+            val text = Diag.text(header + DiagReport.logLine(logName)) + kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                DiagReport.appendix(me.sriharan.kino.AppLog.previousEnd, me.sriharan.kino.AppLog.previousTail, me.sriharan.kino.AppLog.runTail(DiagReport.RUN_LOG_LINES))
+            }
             val name = MediaProbe.displayName(app, uri) ?: "the file"
             val result = try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("no output")
                 }
-                DiagReport.saved(count, name)
+                DiagReport.saved(count, name) + (logName?.let { " Kino's log of this run, $it, is included." } ?: "")
             } catch (e: Exception) {
                 "Couldn't save the diagnostics (${e.message ?: e.javaClass.simpleName})."
             }

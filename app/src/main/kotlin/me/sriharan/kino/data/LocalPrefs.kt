@@ -35,7 +35,13 @@ class LocalPrefs(context: Context, profile: String = Profiles.DEFAULT) {
         prefs.edit { putString(KEY_JOINED, Json.encodeToString(ListSerializer(String.serializer()), list)) }
     }
 
+    /** Own links for link items (C-14.13), per screen and item ([OwnLinks]). */
+    var ownLinks: me.sriharan.kino.core.media.OwnLinks
+        get() = me.sriharan.kino.core.media.OwnLinks.fromJson(prefs.getString(KEY_OWN_LINKS, null))
+        set(value) = prefs.edit { putString(KEY_OWN_LINKS, value.toJson()) }
+
     companion object {
+        private const val KEY_OWN_LINKS = "ownLinks"
         const val MAX_NAME_LENGTH = 32
         const val MAX_JOINED_SCREENS = 100
         private const val KEY_NAME = "displayName"
