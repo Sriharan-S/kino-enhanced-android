@@ -309,6 +309,9 @@ class MpvPlayer(context: Context) : Playback {
             runCatching { mpv.command(arrayOf("sub-add", c.url, "auto", c.name, c.lang)) }
                 .onFailure { Diag.add("player", "caption not added: ${it.javaClass.simpleName}") }
         }
+        // A caption chosen before it was added here (the item's pick, applied as soon as the file loaded, e.g. after a
+        // quality change) is selected now that it exists.
+        runCatching { mpv.getPropertyString("options/sid")?.takeIf { it.toIntOrNull() != null }?.let { mpv.setPropertyString("sid", it) } }
         // Their sound files are only for this load: a later load must not get them.
         runCatching { mpv.command(arrayOf("change-list", "audio-files", "clr", "")) }
     }
