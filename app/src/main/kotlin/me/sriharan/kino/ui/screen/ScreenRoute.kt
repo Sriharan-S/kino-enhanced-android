@@ -318,6 +318,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 toggleMute = m::toggleMute,
                 answerBoost = m::answerBoost,
                 setYouTubeControls = controller::setYouTubeControls,
+                setYouTubeQuality = m::setYouTubeQuality,
             ),
             people = people.actions,
         ),

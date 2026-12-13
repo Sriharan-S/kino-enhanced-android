@@ -15,6 +15,7 @@ import me.sriharan.kino.core.media.PlaybackProblems
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.ViewMath
 import me.sriharan.kino.core.media.ViewSettings
+import me.sriharan.kino.core.media.YouTubeStreams
 import me.sriharan.kino.core.sync.Playback
 import java.io.File
 import java.util.Locale
@@ -55,6 +56,10 @@ class MpvPlayer(context: Context) : Playback {
     val problemFlow: StateFlow<String?> = _problem.asStateFlow()
     private val problems = PlaybackProblems()
 
+    /** A picture has been decoded since the last load (native YouTube's 20 s check, docs §15.6). */
+    private val _picture = MutableStateFlow(false)
+    val pictureFlow: StateFlow<Boolean> = _picture.asStateFlow()
+
     /** Counts files loaded (mpv's FILE_LOADED), so a waiting load can tell it finished. */
     val loadsFlow: StateFlow<Int> = _loads.asStateFlow()
 
@@ -80,6 +85,24 @@ class MpvPlayer(context: Context) : Playback {
     @Volatile private var view = ViewSettings()
     @Volatile private var areaWidth = 0
     @Volatile private var areaHeight = 0
+
+    // ---- Native YouTube (docs §15.6) ---------------------------------------------------------------
+
+    /** libmpv's own user agent, put back after a YouTube stream (which needs its client's agent). */
+    private var defaultUserAgent: String? = null
+
+    /** A YouTube stream's own tracks, by address: their title and language (libmpv sees them as external files). */
+    @Volatile private var youTubeTracks: Map<String, Pair<String?, String?>> = emptyMap()
+
+    /** The YouTube load waiting for its file: the default audio and the captions to add once it is loaded. */
+    @Volatile private var youTubePending: YouTubeStreams.Selection? = null
+
+    /** Adds YouTube's captions and picks its audio off libmpv's event thread (they open network streams). */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "kino-mpv-tracks").apply { isDaemon = true } }
+
+    /** The loaded file is a YouTube stream: its tracks come with the video (tracks for everyone, §3.4). */
+    @Volatile var youTubeLoaded = false
+        private set
 
     init {
         // libass needs a font file of its own on Android (there is no fontconfig): mpv looks for "subfont.ttf" in its
@@ -117,6 +140,7 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setOptionString("idle", "yes")
         mpv.setOptionString("ytdl", "no")
         mpv.init()
+        defaultUserAgent = runCatching { mpv.getPropertyString("user-agent") }.getOrNull()
         mpv.setOptionString("force-window", "yes") // a window once a surface is attached
         mpv.requestLogMessages("warn")
 
@@ -136,7 +160,10 @@ class MpvPlayer(context: Context) : Playback {
                 when (property) {
                     "time-pos" -> _position.value = value
                     "duration" -> _duration.value = value.takeIf { it > 0 && it.isFinite() }
-                    "video-params/aspect" -> applyView(view) // fit width / height depend on the picture's shape
+                    "video-params/aspect" -> {
+                        if (value > 0 && value.isFinite()) _picture.value = true
+                        applyView(view) // fit width / height depend on the picture's shape
+                    }
                 }
             }
 
@@ -159,6 +186,10 @@ class MpvPlayer(context: Context) : Playback {
             override fun event(eventId: Int) {
                 if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
                     Diag.add("player", "file loaded")
+                    youTubePending?.let { sel ->
+                        youTubePending = null
+                        worker.execute { addYouTubeTracks(sel) }
+                    }
                     _loads.value++
                 }
             }
@@ -201,6 +232,7 @@ class MpvPlayer(context: Context) : Playback {
 
     /** Loads a picked file (content:// or file://) or a link. */
     fun load(uri: Uri) {
+        forgetYouTube()
         _error.value = null
         _problem.value = null
         synchronized(problems) { problems.reset() }
@@ -209,6 +241,7 @@ class MpvPlayer(context: Context) : Playback {
         loadedLink = if (isLink) uri.toString() else null
         _duration.value = null
         _position.value = null
+        _picture.value = false
         val target = when (uri.scheme) {
             "content" -> runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.detachFd() } }.getOrNull()?.let { "fdclose://$it" } // mpv closes it
             "file" -> uri.path
@@ -223,6 +256,64 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     /**
+     * Plays a YouTube video natively (docs §15.6): the picture stream, its sound beside it when the picture is DASH
+     * video-only (libmpv's `audio-files`, so the sound is there from the start; the default track first), and the
+     * captions added once the file is loaded (not selected: captions stay off without a choice). Every request carries
+     * the user agent of the YouTube client the streams were made for ([userAgent]). Nothing of the addresses is logged.
+     */
+    fun loadYouTube(sel: YouTubeStreams.Selection, userAgent: String) {
+        forgetYouTube()
+        _error.value = null
+        _problem.value = null
+        synchronized(problems) { problems.reset() }
+        linkErrorsLogged = 0
+        isLink = true
+        loadedLink = null // never asked why it failed: the fallback handles it
+        _duration.value = null
+        _position.value = null
+        _picture.value = false
+        youTubeLoaded = true
+        youTubeTracks = buildMap {
+            sel.audio.forEach { put(it.url, (it.trackName ?: it.lang) to it.lang) }
+            sel.captions.forEach { put(it.url, it.name to it.lang) }
+        }
+        youTubePending = sel
+        mpv.setPropertyString("user-agent", userAgent)
+        for (a in sel.audio) mpv.command(arrayOf("change-list", "audio-files", "append", a.url))
+        Diag.add("player", "load a YouTube stream: ${sel.video.height}p ${sel.video.codec ?: "?"}${if (sel.video.videoOnly) " + ${sel.audio.size} audio" else " (muxed)"}, ${sel.captions.size} captions")
+        mpv.command(arrayOf("loadfile", sel.video.url, "replace"))
+    }
+
+    /** A YouTube stream's leftovers (its sound files, its agent) don't apply to the next load. */
+    private fun forgetYouTube() {
+        youTubePending = null
+        if (!youTubeLoaded && youTubeTracks.isEmpty()) return
+        youTubeLoaded = false
+        youTubeTracks = emptyMap()
+        runCatching { mpv.command(arrayOf("change-list", "audio-files", "clr", "")) }
+        defaultUserAgent?.let { runCatching { mpv.setPropertyString("user-agent", it) } }
+    }
+
+    /** After a YouTube file loaded: its default audio track, then its captions (each fetched by libmpv). */
+    private fun addYouTubeTracks(sel: YouTubeStreams.Selection) {
+        runCatching {
+            sel.audio.firstOrNull()?.let { first ->
+                val count = mpv.getPropertyInt("track-list/count") ?: 0
+                (0 until count).firstOrNull { i ->
+                    mpv.getPropertyString("track-list/$i/type") == "audio" && mpv.getPropertyString("track-list/$i/external-filename") == first.url
+                }?.let { i -> mpv.getPropertyString("track-list/$i/id")?.let { mpv.setPropertyString("aid", it) } }
+            }
+        }
+        for (c in sel.captions) {
+            if (!youTubeLoaded) return
+            runCatching { mpv.command(arrayOf("sub-add", c.url, "auto", c.name, c.lang)) }
+                .onFailure { Diag.add("player", "caption not added: ${it.javaClass.simpleName}") }
+        }
+        // Their sound files are only for this load: a later load must not get them.
+        runCatching { mpv.command(arrayOf("change-list", "audio-files", "clr", "")) }
+    }
+
+    /**
      * Why the link [url] didn't play, found by asking its server (C-14.11, [me.sriharan.kino.core.media.LinkProbe]):
      * replaces the general link text if that link is still the one loaded and its error still the general one.
      */
@@ -231,6 +322,8 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     fun stop() {
+        forgetYouTube()
+        _picture.value = false
         mpv.command(arrayOf("stop"))
         _position.value = null
         _duration.value = null
@@ -328,13 +421,15 @@ class MpvPlayer(context: Context) : Playback {
             fun str(name: String) = runCatching { mpv.getPropertyString("track-list/$i/$name") }.getOrNull()
             val type = str("type") ?: return@mapNotNull null
             val id = str("id")?.toIntOrNull() ?: return@mapNotNull null
-            val title = str("title")?.takeIf { it.isNotBlank() }
-            val lang = str("lang")?.takeIf { it.isNotBlank() }
+            // YouTube's own audio and captions are external files to libmpv, but they come with the video (§3.4).
+            val yt = str("external-filename")?.let { youTubeTracks[it] }
+            val title = yt?.first ?: str("title")?.takeIf { it.isNotBlank() }
+            val lang = yt?.second ?: str("lang")?.takeIf { it.isNotBlank() }
             val codec = str("codec")?.takeIf { it.isNotBlank() }
             val channels = str("demux-channel-count")?.toIntOrNull()
             val label = MediaTrack.label(id, title, lang, codec, channels)
             MediaTrack(
-                id, type, label, str("selected") == "yes", str("external") == "yes",
+                id, type, label, str("selected") == "yes", yt == null && str("external") == "yes",
                 lang = lang, title = title, codec = codec, channels = channels,
                 forced = str("forced")?.let { it == "yes" },
             )
@@ -378,6 +473,7 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     fun destroy() {
+        worker.shutdownNow()
         runCatching { mpv.destroy() }
     }
 

@@ -33,6 +33,8 @@ data class PlayerPrefs(
     val subtitles: SubtitleStyle = SubtitleStyle(),
     /** Subtitle key ([SubtitleChoices.offsetKey]) → ms, ±10000; 0 is removed. */
     val subtitleOffsets: Map<String, Double> = emptyMap(),
+    /** The viewer's own YouTube quality (docs §15.6): `screen`, `auto` or a height; every screen and video. */
+    val youtubeQuality: String = YouTubeQuality.PREF_SCREEN,
 ) {
     /** The override if there is one, else the defaults; clamped. */
     fun viewFor(key: String?): ViewSettings = ((key?.let { perFile[it] }) ?: defaults).clamped()

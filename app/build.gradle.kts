@@ -67,6 +67,8 @@ android {
     }
 
     compileOptions {
+        // NewPipe Extractor uses Java APIs newer than Android 8 has (java.time, java.nio.file): desugared, as NewPipe does.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
@@ -110,6 +112,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.libmpv)
+    // Native YouTube (docs §15.6): NewPipe Extractor (GPL-3.0-or-later) finds the streams libmpv plays.
+    implementation(libs.newpipe.extractor)
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     // Chat GIFs (wiki Reference-Chat-and-Notices §3.4, §5, §7.5): animated, loaded with the app's OkHttp client.
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)

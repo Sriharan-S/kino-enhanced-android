@@ -60,6 +60,7 @@ import me.sriharan.kino.core.media.SubOption
 import me.sriharan.kino.core.media.SubtitleOptions
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.VolumeRules
+import me.sriharan.kino.core.media.YouTubeQuality
 import me.sriharan.kino.core.media.ViewSettings
 import me.sriharan.kino.core.sync.SyncReadout
 import me.sriharan.kino.core.sync.SyncZone
@@ -106,6 +107,11 @@ data class MediaUiState(
     val isHost: Boolean = false,
     val drift: Double = 0.0,
     val rate: Double = 1.0,
+    // ---- Native YouTube (docs §15.6) --------------------------------------------------------------
+    /** A YouTube item plays in Kino's own player (libmpv); [youTube] is YouTube's player (the fallback). */
+    val youTubeNative: Boolean = false,
+    /** The Picture sheet's Quality part while a YouTube item plays natively; null otherwise. */
+    val youTubeQuality: YouTubeQualityUi? = null,
 ) {
     /** Subtitles are on (the button is highlighted, as on the web). */
     val subtitlesOn: Boolean get() = subShown != SubChoice.Off
@@ -136,6 +142,8 @@ class MediaActions(
     val toggleMute: () -> Unit = {},
     val answerBoost: (Boolean) -> Unit = {},
     val setYouTubeControls: (Boolean) -> Unit = {},
+    /** The viewer's own YouTube quality (Picture sheet), kept on the device. */
+    val setYouTubeQuality: (YouTubeQuality.Choice) -> Unit = {},
 )
 
 /** The player's sheets: Picture and sound was split into Picture and Audio (Windows 0.6.0, owner 2026-12-13). */
@@ -302,6 +310,7 @@ private fun VolumeSlider(volume: Double, set: (Double) -> Unit, caution: Color) 
 private fun PictureSheet(m: MediaUiState, a: MediaActions) {
     SheetTitle("Picture")
     Muted("Only on this device. Unless remembered for this file, they are your defaults for every file.")
+    m.youTubeQuality?.let { YouTubeQualityPart(it, a.setYouTubeQuality) }
     val v = m.view
     if (m.available) {
         ValueRow("Zoom", "${(v.zoom * 100).roundToInt()}%")
