@@ -21,7 +21,18 @@ import me.sriharan.kino.core.ScreenSession
 import me.sriharan.kino.core.media.PlayerPrefs
 import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.SubtitleChoices
+import me.sriharan.kino.core.media.MediaTrack
 import me.sriharan.kino.core.media.SubtitleOptions
+import me.sriharan.kino.core.media.TrackChoice
+import me.sriharan.kino.core.media.TrackDesc
+import me.sriharan.kino.core.media.TrackMatch
+import me.sriharan.kino.core.media.TrackPart
+import me.sriharan.kino.core.media.TrackRule
+import me.sriharan.kino.core.media.TracksForEveryone
+import me.sriharan.kino.core.SessionEvent
+import me.sriharan.kino.core.protocol.ProtocolInfo
+import me.sriharan.kino.ui.refusalText
+import kotlinx.coroutines.flow.first
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.VolumeRules
 import me.sriharan.kino.core.media.ViewSettings
@@ -58,6 +69,8 @@ class MediaController(
         val askBoostTo: Double? = null,
         /** "Volume 85%", "Volume 150% (boost)" or "Muted" over the video for a moment after a change. */
         val indicator: String? = null,
+        /** The theatre's refusal of this device's last tracks-for-everyone change, per part. */
+        val trackErrors: Map<TrackPart, String> = emptyMap(),
         /** The item whose file is loaded in the player, or null while none is (or it is loading). */
         val loaded: Item? = null,
     )
@@ -67,9 +80,24 @@ class MediaController(
         val item: Item? = null,
         val self: ViewerInfo? = null,
         val inScreen: Boolean = false,
+        val features: List<String> = emptyList(),
     )
 
     private val local = MutableStateFlow(Local())
+
+    /** Applies the defaults and locks for everyone; the session's own picks and revs. */
+    private val everyone = TracksForEveryone()
+    private var tracksLoad: Pair<String, Int>? = null
+
+    /** Timed notices for what tracks for everyone did here (ScreenController shows them). */
+    var notify: (String) -> Unit = {}
+
+    /**
+     * Which of libmpv's tracks come with the video and can be chosen for everyone: by default the non-external ones;
+     * natively played YouTube counts its captions and audio languages too (they are external in libmpv).
+     */
+    var comesWithVideo: (MediaTrack) -> Boolean = TrackMatch.fromTheFile
+
 
     /** The current item's same-named subtitle file, if one came with its file (C-17.2; ScreenController finds it). */
     private val beside = MutableStateFlow<SubChoice.Beside?>(null)
@@ -90,7 +118,7 @@ class MediaController(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val bits = session.flatMapLatest { s ->
-        if (s == null) flowOf(SessionBits()) else combine(s.subs, s.currentItem, s.self) { subs, item, self -> SessionBits(subs, item, self, true) }
+        if (s == null) flowOf(SessionBits()) else combine(s.subs, s.currentItem, s.self, s.features) { subs, item, self, f -> SessionBits(subs, item, self, true, f) }
     }
 
     /** The Chapters list's pictures (C-12.16). */
@@ -147,6 +175,7 @@ class MediaController(
             volumeIndicator = l.indicator,
             showRemaining = p.showRemaining,
             canSeek = b.self?.can(Permissions.PLAYBACK_SEEK) == true,
+            tracksForEveryone = tracksUi(item, loaded != null, subTracks, b, l),
         )
     }
 
@@ -173,6 +202,8 @@ class MediaController(
                         local.update { it.copy(loaded = null, status = null) }
                         thumbs.cancel() // another item: its pictures' work stops
                     }
+                    // Tracks for everyone changed for the item playing here (a higher rev, a lock, a clear).
+                    else if (item != null) applyTracks(item, load = false)
                 }
             }
         }
@@ -184,6 +215,8 @@ class MediaController(
         watching = null
         session.value = null
         local.update { Local(muted = it.muted) } // the choices and own files are per screen
+        everyone.clear()
+        tracksLoad = null
         scope.launch(Dispatchers.IO) { cacheRoot.deleteRecursively() } // the shared-file cache too (§12)
     }
 
@@ -194,6 +227,109 @@ class MediaController(
         player.setMuted(local.value.muted)
         val choice = local.value.choices[item.id]
         if (choice != null) applyChoice(choice) else applyStyle() // external tracks vanish on reload
+        // Tracks for everyone: a real load (libmpv loaded a file) applies the item's default; the same file again (the
+        // item's other fields changed) only looks for a higher rev.
+        val load = item.id to player.loadsFlow.value
+        applyTracks(item, load = tracksLoad != load)
+        tracksLoad = load
+    }
+
+    // ---- Tracks for everyone (docs §13.8, wiki Reference-Subtitles-View-and-Storage §3.4) ----------------
+
+    private fun described(part: TrackPart, tracks: List<MediaTrack> = player.tracksFlow.value) = TrackMatch.describe(tracks, part.type, comesWithVideo)
+
+    private fun holder(): Boolean = session.value?.can(Permissions.TRACKS_CONTROL) == true
+
+    /** What plays now for [part], as a choice among the tracks that come with the video (null: a file of one's own). */
+    private fun current(part: TrackPart, item: Item, d: List<Pair<MediaTrack, TrackDesc>>): TrackChoice? = when (part) {
+        TrackPart.Audio -> d.firstOrNull { it.first.selected }?.let { TrackChoice.Track(it.second) }
+        TrackPart.Subtitle -> when (val shown = SubtitleChoices.shown(local.value.choices[item.id], player.tracksFlow.value)) {
+            SubChoice.Off -> TrackChoice.Off
+            is SubChoice.Embedded -> d.firstOrNull { it.first.id == shown.trackId }?.let { TrackChoice.Track(it.second) }
+            else -> null
+        }
+    }
+
+    private fun applyTracks(item: Item, load: Boolean) {
+        if (local.value.loaded?.id != item.id) return
+        if (load) player.refreshTracks() // the new file's tracks, before libmpv's change events arrive
+        val holder = holder()
+        for (part in TrackPart.entries) {
+            val d = described(part)
+            val descs = d.map { it.second }
+            val rule = TrackRule.of(part.of(item.tracks))
+            val now = current(part, item, d)
+            val out = if (load) everyone.loaded(item.id, part, rule, descs, now, holder) else everyone.updated(item.id, part, rule, descs, now, holder)
+            out ?: continue
+            out.select?.let { select(part, item, it, d) }
+            out.notice?.let { notify(it) }
+        }
+    }
+
+    /** Selects one of this device's tracks (or Off) for everyone's sake: not the viewer's own pick. */
+    private fun select(part: TrackPart, item: Item, choice: TrackChoice, d: List<Pair<MediaTrack, TrackDesc>>) {
+        val id = (choice as? TrackChoice.Track)?.let { c -> d.firstOrNull { it.second.index == c.desc.index }?.first?.id }
+        when (part) {
+            TrackPart.Audio -> id?.let(player::selectAudio)
+            TrackPart.Subtitle -> {
+                val sub = if (choice == TrackChoice.Off) SubChoice.Off else SubChoice.Embedded(id ?: return)
+                if (SubtitleChoices.shown(local.value.choices[item.id], player.tracksFlow.value) == sub) return
+                local.update { it.copy(choices = it.choices + (item.id to sub)) }
+                applyChoice(sub)
+            }
+        }
+    }
+
+    /** The lock as it holds this viewer for the loaded item's [part]: may they pick [choice]? */
+    private fun allowedHere(part: TrackPart, item: Item, choice: TrackChoice?): Boolean =
+        TracksForEveryone.view(part, TrackRule.of(part.of(item.tracks)), described(part).map { it.second }, holder()).allows(choice)
+
+    /**
+     * "Apply to everyone" ([default] and/or a lock, this device's tracks) or "Let everyone choose" (both null): sent as
+     * `item.tracks`; the default is selected here at once. A refusal shows under the part.
+     */
+    fun setTracks(part: TrackPart, default: TrackChoice?, allowed: List<TrackChoice>?) {
+        val s = session.value ?: return
+        val item = local.value.loaded?.takeIf { it.id == s.currentItem.value?.id } ?: return
+        local.update { it.copy(trackErrors = it.trackErrors - part) }
+        everyone.sent(item.id, part)
+        if (default != null) select(part, item, default, described(part))
+        scope.launch {
+            // The theatre answers a refusal with an error and nothing else; one within 5 s is this change's.
+            val refusal = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                kotlinx.coroutines.withTimeoutOrNull(5000) {
+                    val e = s.events.first { it is SessionEvent.Error } as SessionEvent.Error
+                    local.update { it.copy(trackErrors = it.trackErrors + (part to refusalText(e.error.code, e.error.message))) }
+                }
+            }
+            try {
+                s.setItemTracks(item.id, part, default, allowed)
+            } catch (e: Exception) {
+                refusal.cancel()
+                local.update { it.copy(trackErrors = it.trackErrors + (part to friendlyError(e))) }
+            }
+        }
+    }
+
+    /** The sheets' tracks-for-everyone state for the item playing here. */
+    private fun tracksUi(item: Item?, loaded: Boolean, tracks: List<MediaTrack>, b: SessionBits, l: Local): TracksUiState {
+        if (item == null || !loaded) return TracksUiState()
+        val holder = b.self?.can(Permissions.TRACKS_CONTROL) == true
+        val a = TrackMatch.describe(tracks, "audio", comesWithVideo)
+        val sb = TrackMatch.describe(tracks, "sub", comesWithVideo)
+        val ar = TrackRule.of(item.tracks?.audio)
+        val sr = TrackRule.of(item.tracks?.subtitle)
+        return TracksUiState(
+            audio = TracksForEveryone.view(TrackPart.Audio, ar, a.map { it.second }, holder),
+            subtitle = TracksForEveryone.view(TrackPart.Subtitle, sr, sb.map { it.second }, holder),
+            canSet = holder && ProtocolInfo.Features.TRACKS_CONTROL in b.features,
+            audioTracks = a.map { it.first.id to it.second },
+            subTracks = sb.map { it.first.id to it.second },
+            audioRule = ar,
+            subRule = sr,
+            audioError = l.trackErrors[TrackPart.Audio],
+            subError = l.trackErrors[TrackPart.Subtitle],
+        )
     }
 
     // ---- Subtitles ----------------------------------------------------------------------------
@@ -202,6 +338,14 @@ class MediaController(
         // "Next to the video": read like Load a file…, so it becomes "Your file" (and is shared if the box is ticked).
         if (choice is SubChoice.Beside) return loadSubtitle(Uri.parse(choice.ref))
         val item = session.value?.currentItem?.value ?: return
+        val d = described(TrackPart.Subtitle)
+        val asTrack: TrackChoice? = when (choice) {
+            SubChoice.Off -> TrackChoice.Off
+            is SubChoice.Embedded -> d.firstOrNull { it.first.id == choice.trackId }?.let { TrackChoice.Track(it.second) }
+            else -> null
+        }
+        if (!allowedHere(TrackPart.Subtitle, item, asTrack)) return // locked for everyone (the sheet greys it out)
+        everyone.picked(item.id, TrackPart.Subtitle, asTrack, TrackRule.of(item.tracks?.subtitle))
         local.update { it.copy(choices = it.choices + (item.id to choice), status = null) }
         applyChoice(choice)
     }
@@ -213,6 +357,9 @@ class MediaController(
         val s = session.value
         val item = s?.currentItem?.value
         if (s == null || item == null) return status("Open a video first.")
+        // A subtitle lock for everyone rules out the viewer's own files (docs §13.8, 3).
+        TracksForEveryone.view(TrackPart.Subtitle, TrackRule.of(item.tracks?.subtitle), described(TrackPart.Subtitle).map { it.second }, holder())
+            .lockedBy?.let { return status("Locked by $it.") }
         scope.launch {
             val name = withContext(Dispatchers.IO) { MediaProbe.displayName(context, uri) }?.replace(Regex("[/\\\\]"), "_") ?: "subtitles.srt"
             if (ScreenSession.subtitleFormatOf(name) == null) return@launch status("Kino reads .srt, .vtt, .ass and .ssa subtitle files.")
@@ -324,7 +471,16 @@ class MediaController(
 
     // ---- Audio track ----------------------------------------------------------------------------
 
-    fun selectAudio(id: Int) = player.selectAudio(id)
+    /** The viewer's own pick: kept for the item (it comes back when the item plays again), within a lock. */
+    fun selectAudio(id: Int) {
+        val item = session.value?.currentItem?.value
+        val pick = described(TrackPart.Audio).firstOrNull { it.first.id == id }?.let { TrackChoice.Track(it.second) }
+        if (item != null) {
+            if (!allowedHere(TrackPart.Audio, item, pick)) return
+            everyone.picked(item.id, TrackPart.Audio, pick, TrackRule.of(item.tracks?.audio))
+        }
+        player.selectAudio(id)
+    }
 
     // ---- Chapters and the time ------------------------------------------------------------------
 

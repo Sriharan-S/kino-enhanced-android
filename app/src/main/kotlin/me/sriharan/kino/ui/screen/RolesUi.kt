@@ -341,7 +341,11 @@ fun OverridesContent(state: ScreenUiState, viewerId: String, p: PeopleActions, o
         action = {
             TextButton(onClick = {
                 val keys = Permissions.catalogue.map { it.key }
-                p.setOverrides(target.id, keys.filter { choices[it] == People.Choice.Allow }, keys.filter { choices[it] == People.Choice.Deny })
+                p.setOverrides(
+                    target.id,
+                    People.keepUnknown(keys.filter { choices[it] == People.Choice.Allow }, target.allow),
+                    People.keepUnknown(keys.filter { choices[it] == People.Choice.Deny }, target.deny),
+                )
                 onClose()
             }) { Text("Save") }
         },

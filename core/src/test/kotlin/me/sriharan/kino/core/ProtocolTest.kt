@@ -69,7 +69,6 @@ class ProtocolTest {
         val NOT_SENT = mapOf(
             "buffering" to "the older form of status; Android sends status: buffering",
             "reanchor" to "the theatre ignores it since one timeline (C-11.15); nobody re-anchors",
-            "item.tracks" to "tracks for everyone (C-12.17, C-12.19) are not built on Android yet",
         )
 
         /** This repo's root (where settings.gradle.kts is). */

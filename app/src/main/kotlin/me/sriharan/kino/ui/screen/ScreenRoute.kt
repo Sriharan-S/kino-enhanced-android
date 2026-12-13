@@ -323,6 +323,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 chapterPictures = controller::chapterPictures,
                 seekChapter = controller::seekTo,
                 toggleRemaining = m::toggleRemaining,
+                setTracks = m::setTracks,
             ),
             people = people.actions,
         ),

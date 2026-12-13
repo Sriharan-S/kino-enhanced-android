@@ -10,6 +10,9 @@ object Permissions {
     const val PLAYLIST_REMOVE = "playlist.remove"
     const val PLAYLIST_REORDER = "playlist.reorder"
     const val SUBTITLES_SHARE = "subtitles.share"
+
+    /** Choose the audio and subtitle tracks for everyone, and lock which ones viewers may pick (docs §13.8, 2026-12-13). */
+    const val TRACKS_CONTROL = "tracks.control"
     const val READY_CHECK = "screen.ready_check"
     const val SCREEN_SETTINGS = "screen.settings"
     const val SCREEN_INVITE = "screen.invite"
@@ -37,6 +40,7 @@ object Permissions {
         Entry("Playlist", PLAYLIST_REMOVE, "Remove items"),
         Entry("Playlist", PLAYLIST_REORDER, "Reorder items"),
         Entry("Screen", SUBTITLES_SHARE, "Share subtitles"),
+        Entry("Screen", TRACKS_CONTROL, "Choose tracks for everyone"),
         Entry("Screen", READY_CHECK, "Start a ready check"),
         Entry("Screen", SCREEN_SETTINGS, "Edit screen settings"),
         Entry("Screen", SCREEN_INVITE, "See and regenerate the invite code"),
