@@ -1,6 +1,8 @@
 package me.sriharan.kino.ui.screen
 
+import me.sriharan.kino.core.chat.EmojiCatalog
 import me.sriharan.kino.core.chat.GifResult
+import me.sriharan.kino.core.chat.Reactions
 import me.sriharan.kino.core.protocol.ChatMessage
 import me.sriharan.kino.core.protocol.Gif
 import me.sriharan.kino.core.protocol.Reaction
@@ -31,6 +33,22 @@ data class ChatUiState(
     val gifs: GifPickerState? = null,
     /** Times as the phone's 12/24-hour setting says (the web follows the locale, §2.6). */
     val is24Hour: Boolean = true,
+    /** The quick bar (§6.2): the 8 this profile sends most, filled with the legacy 8; worked out on entering and after a picker pick. */
+    val quickBar: List<String> = Reactions.LEGACY,
+    /** The theatre lists `react.emoji`: any single emoji may be sent, and More reactions opens the picker. */
+    val anyEmoji: Boolean = false,
+    /** Null while the emoji picker is closed. */
+    val emoji: EmojiPickerState? = null,
+)
+
+/**
+ * The emoji picker (§6.2): the list once read ([catalog], null while it loads), the search, and the skin tone
+ * (0 none, 1–5 light to dark, kept per profile).
+ */
+data class EmojiPickerState(
+    val catalog: EmojiCatalog? = null,
+    val query: String = "",
+    val tone: Int = 0,
 )
 
 /** A message popped up over the video; [key] is unique per pop-up. */
@@ -62,4 +80,11 @@ class ChatActions(
     val closeGifs: () -> Unit = {},
     val searchGifs: (String) -> Unit = {},
     val sendGif: (Gif) -> Unit = {},
+    /** More reactions: opens or closes the emoji picker. */
+    val openEmoji: () -> Unit = {},
+    val closeEmoji: () -> Unit = {},
+    val searchEmoji: (String) -> Unit = {},
+    val setTone: (Int) -> Unit = {},
+    /** A pick in the picker: sends it, counts it, closes the picker and works out the quick bar again. */
+    val pickEmoji: (String) -> Unit = {},
 )
