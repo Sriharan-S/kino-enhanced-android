@@ -32,8 +32,19 @@ enum class LinkKind {
     UNKNOWN,
 }
 
-/** The probe's answer: what the link is, the refusal's status and reason phrase, and the file name the server gave. */
-data class LinkAnswer(val kind: LinkKind, val status: Int? = null, val reason: String? = null, val fileName: String? = null)
+/**
+ * The probe's answer: what the link is, the refusal's status and reason phrase, and the file name the server gave. For
+ * Google Drive ([GoogleDrive]) also the start of a page it answered with ([page], when asked for) and where the GET ended
+ * up after redirects ([finalUrl]).
+ */
+data class LinkAnswer(
+    val kind: LinkKind,
+    val status: Int? = null,
+    val reason: String? = null,
+    val fileName: String? = null,
+    val page: String? = null,
+    val finalUrl: String? = null,
+)
 
 /**
  * Asking a link's server about it (C-14.11; Windows' `LinkProbe`, the web's `probeLink`; wiki
@@ -57,6 +68,21 @@ object LinkProbe {
 
     /** libmpv's own default user agent (mpv's `user-agent` option), which Kino's player sends. */
     const val USER_AGENT = "libmpv"
+
+    /**
+     * A browser's user agent, for Google's hosts (Windows 0.6.1): Drive answers `libmpv` differently from a browser, so
+     * the probe and the player ask "as a browser would" there.
+     */
+    const val BROWSER_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    /** Google's hosts get [BROWSER_USER_AGENT]; every other link libmpv's own. */
+    fun userAgentFor(url: String?): String {
+        val host = url?.trim()?.toHttpUrlOrNull()?.host?.lowercase() ?: return USER_AGENT
+        val google = host == "drive.google.com" || host == "docs.google.com" || host == "drive.usercontent.google.com" ||
+            host.endsWith(".googleusercontent.com")
+        return if (google) BROWSER_USER_AGENT else USER_AGENT
+    }
 
     /** How much of the body the GET reads at most, to tell a web page from a file. */
     const val SNIFF_BYTES = 1024
@@ -85,11 +111,12 @@ object LinkProbe {
     }
 
     /** Asks the server about [url] (at most [timeoutMs]). Never throws for the server's sake. */
-    suspend fun probe(http: OkHttpClient, url: String, timeoutMs: Long = TIMEOUT_MS): LinkAnswer {
+    suspend fun probe(http: OkHttpClient, url: String, timeoutMs: Long = TIMEOUT_MS, pageBytes: Int = SNIFF_BYTES): LinkAnswer {
         val u = url.trim().toHttpUrlOrNull() ?: return LinkAnswer(LinkKind.UNKNOWN)
         val seen = Seen()
+        val agent = userAgentFor(url)
         return try {
-            withTimeoutOrNull(timeoutMs) { steps(http, u, seen) } ?: LinkAnswer(LinkKind.UNKNOWN, fileName = seen.name) // slow: says nothing
+            withTimeoutOrNull(timeoutMs) { steps(http, u, seen, agent, pageBytes) } ?: LinkAnswer(LinkKind.UNKNOWN, fileName = seen.name) // slow: says nothing
         } catch (_: BodyBroke) {
             LinkAnswer(LinkKind.UNKNOWN, fileName = seen.name) // the body broke off: says nothing
         } catch (e: RuntimeException) {
@@ -105,9 +132,9 @@ object LinkProbe {
         var headReason: String? = null
     }
 
-    private suspend fun steps(http: OkHttpClient, u: HttpUrl, seen: Seen): LinkAnswer {
+    private suspend fun steps(http: OkHttpClient, u: HttpUrl, seen: Seen, agent: String, pageBytes: Int): LinkAnswer {
         try {
-            val head = http.ask(u, head = true)
+            val head = http.ask(u, head = true, agent, pageBytes)
             seen.headStatus = head.code
             seen.headReason = head.reason
             seen.name = head.fileName
@@ -118,7 +145,7 @@ object LinkProbe {
             // Some servers drop HEAD: the GET decides.
         }
         val get = try {
-            http.ask(u, head = false)
+            http.ask(u, head = false, agent, pageBytes)
         } catch (e: BodyBroke) {
             throw e
         } catch (_: IOException) {
@@ -128,10 +155,12 @@ object LinkProbe {
             return LinkAnswer(if (hs == null) LinkKind.UNREACHABLE else LinkKind.UNKNOWN, fileName = seen.name)
         }
         seen.name = get.fileName ?: seen.name
-        if (get.code >= 400) return LinkAnswer(LinkKind.REFUSED, get.code, get.reason, seen.name)
-        if (get.code >= 300) return LinkAnswer(LinkKind.UNKNOWN, fileName = seen.name) // a redirect not followed
         val html = isHtmlType(get.type) || looksLikeHtml(get.start)
-        return LinkAnswer(if (html) LinkKind.WEB_PAGE else LinkKind.VIDEO, fileName = seen.name)
+        // A page's words, when asked for more than the sniff (Google Drive says why it refuses in them).
+        val page = if (pageBytes > SNIFF_BYTES && (html || get.code >= 400)) get.start.decodeToString() else null
+        if (get.code >= 400) return LinkAnswer(LinkKind.REFUSED, get.code, get.reason, seen.name, page, get.finalUrl)
+        if (get.code >= 300) return LinkAnswer(LinkKind.UNKNOWN, fileName = seen.name, finalUrl = get.finalUrl) // a redirect not followed
+        return LinkAnswer(if (html) LinkKind.WEB_PAGE else LinkKind.VIDEO, fileName = seen.name, page = page, finalUrl = get.finalUrl)
     }
 
     /** A HEAD that is enough on its own: 2xx, a type that isn't HTML, and not an empty body. */
@@ -152,13 +181,13 @@ object LinkProbe {
     }
 
     /** One answer: its status, reason phrase, type, length, file name and (for a 2xx GET) the body's first bytes. */
-    private class Reply(val code: Int, val reason: String, val type: String?, val length: Long?, val fileName: String?, val start: ByteArray)
+    private class Reply(val code: Int, val reason: String, val type: String?, val length: Long?, val fileName: String?, val start: ByteArray, val finalUrl: String)
 
     /** The body broke off after the headers. */
     private class BodyBroke(cause: IOException) : IOException(cause)
 
-    private suspend fun OkHttpClient.ask(u: HttpUrl, head: Boolean): Reply = suspendCancellableCoroutine { cont ->
-        val request = Request.Builder().url(u).header("User-Agent", USER_AGENT).apply {
+    private suspend fun OkHttpClient.ask(u: HttpUrl, head: Boolean, agent: String, pageBytes: Int): Reply = suspendCancellableCoroutine { cont ->
+        val request = Request.Builder().url(u).header("User-Agent", agent).apply {
             if (head) head() else header("Range", "bytes=0-${SNIFF_BYTES - 1}")
         }.build()
         val call = newCall(request)
@@ -169,7 +198,15 @@ object LinkProbe {
             override fun onResponse(call: Call, response: Response) {
                 val reply = try {
                     response.use { r ->
-                        val start = if (head || r.code !in 200..299) ByteArray(0) else readStart(r)
+                        val html = isHtmlType(r.header("Content-Type"))
+                        // A file: its first bytes. A page (or a refusal) when the caller wants its words: more of it.
+                        val start = when {
+                            head -> ByteArray(0)
+                            r.code in 200..299 && !html -> readStart(r, SNIFF_BYTES)
+                            pageBytes > SNIFF_BYTES -> readStart(r, pageBytes)
+                            r.code in 200..299 -> readStart(r, SNIFF_BYTES)
+                            else -> ByteArray(0)
+                        }
                         // Never the rest: closing an unread body could read on for a while to keep the connection.
                         if (!head) call.cancel()
                         Reply(
@@ -177,6 +214,7 @@ object LinkProbe {
                             r.header("Content-Length")?.trim()?.toLongOrNull(),
                             LinkName.fromContentDisposition(r.headers("Content-Disposition").joinToString(", ").ifEmpty { null }),
                             start,
+                            r.request.url.toString(),
                         )
                     }
                 } catch (e: IOException) {
@@ -188,12 +226,12 @@ object LinkProbe {
         })
     }
 
-    /** Up to [SNIFF_BYTES] of the body, then stops (the rest is never downloaded). */
-    private fun readStart(r: Response): ByteArray {
+    /** Up to [max] bytes of the body, then stops (the rest is never downloaded). */
+    private fun readStart(r: Response, max: Int): ByteArray {
         val source = r.body.source()
         val buffer = Buffer()
-        while (buffer.size < SNIFF_BYTES) {
-            if (source.read(buffer, SNIFF_BYTES - buffer.size) == -1L) break
+        while (buffer.size < max) {
+            if (source.read(buffer, max - buffer.size) == -1L) break
         }
         return buffer.readByteArray()
     }
