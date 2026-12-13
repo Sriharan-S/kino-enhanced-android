@@ -197,12 +197,13 @@ class UpdateController(
     }
 
     private suspend fun check(manual: Boolean) {
+        // One check at a time (Windows 0.6.2): the automatic one shows "Checking…" too, so a tap can't start a second.
         if (updating || _state.value.checking) return
-        if (manual) _state.update { it.copy(checking = true) }
+        _state.update { it.copy(checking = true) }
         val check = try {
             Updates.check(http, repository, current)
         } finally {
-            if (manual) _state.update { it.copy(checking = false) }
+            _state.update { it.copy(checking = false) }
         }
         Diag.add("update", if (check.failed) "check failed" else "latest newer: ${check.newer?.version ?: "none"}")
         val newer = check.newer
