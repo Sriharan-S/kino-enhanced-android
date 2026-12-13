@@ -82,7 +82,7 @@ fun rememberPeople(s: ScreenSession): PeopleState {
             saveSettings = { c ->
                 act {
                     // One settings.update with what changed; auto-advance and buffering on their own, as Windows.
-                    if (c.hasScreenFields) updateSettings(c.name, c.isPrivate, c.password, c.hidden, c.maxViewers, c.showDevices, c.showNowPlaying)
+                    if (c.hasScreenFields) updateSettings(c.name, c.isPrivate, c.password, c.hidden, c.maxViewers, c.showDevices, c.showNowPlaying, c.youtubeQuality)
                     c.autoAdvance?.let { setAutoAdvance(it) }
                     c.waitForEveryone?.let { setBufferingPolicy(it) }
                 }

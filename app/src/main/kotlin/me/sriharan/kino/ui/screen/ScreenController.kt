@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -83,7 +84,34 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     /** YouTube's own controls on this device (the Audio track sheet's switch). */
     private val _youTubeControls = MutableStateFlow(false)
     val youTubeControls: StateFlow<Boolean> = _youTubeControls.asStateFlow()
-    private var ytLoading: Pair<String, String>? = null // item id, video id
+    private var ytLoading: Pair<String, String>? = null // item id, video id (YouTube's player)
+
+    // ---- Native YouTube (docs §15.6): libmpv with NewPipe Extractor; YouTube's player is the fallback ----------
+
+    private val ytExtractor = me.sriharan.kino.player.YouTubeExtractor(app.http)
+
+    /** Items that play in YouTube's player for the rest of the session, and why (item id → reason). */
+    private val ytFallback = mutableMapOf<String, String>()
+
+    /** Items whose stream failed once after it had started and were opened again natively (one retry each). */
+    private val ytRetried = mutableSetOf<String>()
+
+    /** The last extraction (video id → what was found), reused when only the quality changes. */
+    private var ytFound: Pair<String, me.sriharan.kino.player.YouTubeExtractor.Found>? = null
+
+    /** What libmpv plays for the current YouTube item. */
+    private var ytSelection: me.sriharan.kino.core.media.YouTubeStreams.Selection? = null
+    private var ytJob: Job? = null
+    private var ytWatch: Job? = null
+
+    /** The screen's YouTube quality (null: Auto) and the viewer's own choice; the cap they give. */
+    private var ytScreenCap: Int? = me.sriharan.kino.core.media.YouTubeQuality.DEFAULT
+    private var ytChoice: me.sriharan.kino.core.media.YouTubeQuality.Choice = me.sriharan.kino.core.media.YouTubeQuality.Choice.Screen
+    private val ytCap: Int
+        get() = me.sriharan.kino.core.media.YouTubeQuality.cap(ytScreenCap, ytChoice, displayHeight())
+
+    /** The display's height in pixels (its short side: a phone watches fullscreen in landscape). */
+    private fun displayHeight(): Int = app.resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) }
     private var ytEndedFor: String? = null // the item this device has reported as ended (once per item, §10.2)
     private var lastItemId: String? = null
 
@@ -385,6 +413,10 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         _youTubeActive.value = false
         ytLoading = null
         ytEndedFor = null
+        forgetNativeYouTube()
+        ytFallback.clear()
+        ytRetried.clear()
+        ytFound = null
         lastItemId = null
         loading = null
         loaded = null
@@ -425,7 +457,26 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
                     MediaMatch.autoMap(items, files, keep)
                 }.collect { _mapping.value = it }
             }
-            launch { combine(s.currentItem, _mapping) { item, map -> item to map }.collect { (item, map) -> ensureLoaded(s, item, map) } }
+            launch {
+                // The YouTube quality (the screen's and the viewer's) can reload a natively played item (§15.6).
+                val caps = combine(s.screen, media.youTubeChoice) { screen, choice ->
+                    me.sriharan.kino.core.media.YouTubeQuality.screenCap(screen?.youtubeQuality) to choice
+                }
+                combine(s.currentItem, _mapping, caps) { item, map, cap -> Triple(item, map, cap) }.collect { (item, map, cap) ->
+                    ytScreenCap = cap.first
+                    ytChoice = cap.second
+                    ensureLoaded(s, item, map)
+                }
+            }
+            // Native YouTube: a stream that fails is opened again once if it had started, else YouTube's player takes over;
+            // its end is reported as YouTube's player's is (the screen waits for everyone, §10.2).
+            launch { player.errorFlow.collect { e -> if (e != null) onNativeYouTubeError(s, e) } }
+            launch {
+                player.eofFlow.collect { eof ->
+                    val item = s.currentItem.value
+                    if (eof && item != null && item.isYouTube && item.id !in ytFallback && loaded?.first == item.id) reportEnded(s, item)
+                }
+            }
             launch { player.loadsFlow.collect { onFileLoaded(s) } }
             // A same-named subtitle file that came with the current item's file (C-17.2): offered under Subtitles.
             launch {
@@ -484,6 +535,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             noticeStack.clearSticky()
             publishNotices()
             ytEndedFor = null // the theatre forgets who ended whenever the current item changes
+            forgetNativeYouTube()
         }
         if (item == null) {
             s.engine.loadedItemId = null
@@ -492,7 +544,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             return
         }
         if (item.isYouTube) {
-            loadYouTube(s, item)
+            if (item.id in ytFallback || YouTube.videoId(item.url) == null) loadYouTube(s, item) else loadNativeYouTube(s, item)
             return
         }
         useYouTube(s, false)
@@ -559,6 +611,108 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         youtube.load(id)
     }
 
+    /**
+     * Plays a YouTube item in libmpv (docs §15.6): its streams are found off the main thread (at most 25 s), the
+     * picture at most [ytCap] tall with its sound is loaded like a link, and the normal sync engine drives it. An
+     * extraction error, or no picture within 20 s, hands the item to YouTube's player for the session ([fallBack]).
+     */
+    private fun loadNativeYouTube(s: ScreenSession, item: Item) {
+        useYouTube(s, false)
+        s.fileMismatch = false
+        val id = YouTube.videoId(item.url) ?: return
+        val cap = ytCap
+        val key = item.id to "youtube:$id@$cap"
+        media.setYouTube(true, ytQualityUi(cap))
+        if (loading == key) return
+        if (loaded == key && player.mediaDuration != null) {
+            s.engine.loadedItemId = item.id
+            return
+        }
+        loading = key
+        s.engine.loadedItemId = null
+        player.setPaused(true)
+        ytWatch?.cancel()
+        ytJob?.cancel()
+        ytJob = viewModelScope.launch {
+            val found = ytFound?.takeIf { it.first == id }?.second ?: try {
+                ytExtractor.find(id).also { ytFound = id to it }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                return@launch fallBack(s, item, me.sriharan.kino.player.YouTubeExtractor.reasonOf(e))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch fallBack(s, item, me.sriharan.kino.player.YouTubeExtractor.reasonOf(e))
+            }
+            if (loading != key) return@launch
+            val sel = me.sriharan.kino.core.media.YouTubeStreams.select(found.videos, found.audios, found.captions, cap, found.language)
+                ?: return@launch fallBack(s, item, "no stream Kino can play")
+            ytSelection = sel
+            media.setYouTube(true, ytQualityUi(cap))
+            player.loadYouTube(sel, me.sriharan.kino.player.YouTubeExtractor.userAgentFor(sel.video.url))
+            ytWatch = viewModelScope.launch {
+                val shown = kotlinx.coroutines.withTimeoutOrNull(NO_PICTURE_MS) { player.pictureFlow.first { it } }
+                if (shown == null && (loading == key || loaded == key) && s.currentItem.value?.id == item.id) fallBack(s, item, "no picture within 20 seconds")
+            }
+        }
+    }
+
+    /** The Picture sheet's Quality part for the current natively played YouTube item. */
+    private fun ytQualityUi(cap: Int): YouTubeQualityUi {
+        val sel = ytSelection
+        return YouTubeQualityUi(
+            screen = ytScreenCap,
+            choice = ytChoice,
+            heights = sel?.heights.orEmpty(),
+            status = me.sriharan.kino.core.media.YouTubeQuality.status(ytScreenCap, ytChoice, cap, sel?.video?.height, sel?.heights?.maxOrNull()),
+        )
+    }
+
+    /** A natively played YouTube stream failed: once after it had started it is opened again, else the fallback. */
+    private fun onNativeYouTubeError(s: ScreenSession, error: String) {
+        val item = s.currentItem.value ?: return
+        if (!item.isYouTube || item.id in ytFallback || !player.youTubeLoaded) return
+        val key = loaded ?: loading ?: return
+        if (key.first != item.id) return
+        if (player.pictureFlow.value && ytRetried.add(item.id)) {
+            Diag.add("youtube", "stream dropped; opened again at the screen's position")
+            ytFound = null // its addresses may have expired
+            loading = null
+            loaded = null
+            ensureLoaded(s, item, _mapping.value)
+            return
+        }
+        fallBack(s, item, if (player.pictureFlow.value) "the stream stopped" else "the stream didn't open")
+        Diag.add("youtube", "player error: ${error.take(80)}")
+    }
+
+    /**
+     * YouTube's player takes over [item] for the rest of the session (docs §15.6), with a notice and the reason in the
+     * diagnostics.
+     */
+    private fun fallBack(s: ScreenSession, item: Item, reason: String) {
+        if (item.id in ytFallback) return
+        ytFallback[item.id] = reason
+        Diag.add("youtube", "fallback to YouTube's player: $reason")
+        showNotice("Playing this video in YouTube's own player: Kino couldn't open it directly ($reason).")
+        forgetNativeYouTube()
+        if (loading?.first == item.id) loading = null
+        if (loaded?.first == item.id) loaded = null
+        if (s.currentItem.value?.id == item.id) {
+            player.stop()
+            loadYouTube(s, item)
+        }
+    }
+
+    /** Stops a native YouTube load in progress and its watch; the sheets no longer show its quality. */
+    private fun forgetNativeYouTube() {
+        ytJob?.cancel()
+        ytWatch?.cancel()
+        ytJob = null
+        ytWatch = null
+        ytSelection = null
+        media.setYouTube(false, null)
+    }
+
     private fun onYouTubeReady(s: ScreenSession, videoId: String?) {
         val item = s.currentItem.value ?: return
         if (videoId != null && item.isYouTube && ytLoading == item.id to videoId) s.engine.loadedItemId = item.id
@@ -620,7 +774,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         media.onFileLoaded(item)
         // A link added without a length gets it from the host's player, so the screen can end it (§13).
         val d = player.mediaDuration
-        if (!item.isLocal && item.duration == null && d != null && s.isTimelineAuthority) {
+        if (!item.isLocal && !item.isYouTube && item.duration == null && d != null && s.isTimelineAuthority) {
             viewModelScope.launch { s.setItemDuration(item.id, round(d * 1000) / 1000) }
         }
     }
@@ -940,6 +1094,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     private companion object {
         /** Errors that end the session (shown in the lobby, not as a notice). */
+        /** No picture this long after a native YouTube stream was loaded: YouTube's player takes over (§15.6). */
+        const val NO_PICTURE_MS = 20_000L
+
         val SESSION_ENDING = setOf("closed", "kicked", "banned", "full", "wrong_password", "update_required")
     }
 

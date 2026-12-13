@@ -94,8 +94,9 @@ private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.
 
 private val CREDITS = listOf(
     "mpv and FFmpeg, through libmpv (under their own free-software licences)",
+    "NewPipe Extractor by Team NewPipe, which finds YouTube videos' streams (GNU GPL, version 3 or later), with Mozilla Rhino (MPL 2.0), jsoup (MIT), nanojson (Apache licence 2.0) and Protocol Buffers (BSD)",
     "Jetpack Compose and AndroidX, OkHttp, kotlinx.serialization and Coil (Apache licence 2.0)",
     "Material Symbols by Google (Apache licence 2.0) · Lexend by Bonnie Shaver-Troup and others (SIL Open Font Licence)",
-    "YouTube videos play in YouTube's own player, under YouTube's terms · GIF search by GIPHY",
+    "YouTube videos play in Kino's player, or in YouTube's own player when Kino can't open them, under YouTube's terms · GIF search by GIPHY",
     "Theatres run on Cloudflare Workers",
 )

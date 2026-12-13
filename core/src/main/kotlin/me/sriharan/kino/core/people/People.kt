@@ -271,11 +271,13 @@ object People {
         val waitForEveryone: Boolean,
         /** Show what's playing in the lobby (C-4.8); null where the theatre doesn't have it (not shown, never sent). */
         val showNowPlaying: Boolean? = null,
+        /** YouTube quality ("auto" or a height, feature `youtube.quality`); null where the theatre doesn't have it. */
+        val youtubeQuality: String? = null,
     ) {
         companion object {
             fun of(s: ScreenInfo) = SettingsDraft(
                 s.name, s.isPrivate, "", s.hidden, s.maxViewers.toString(), s.showDevices, s.autoAdvance, s.bufferingPolicy == "wait",
-                s.showNowPlaying,
+                s.showNowPlaying, me.sriharan.kino.core.media.YouTubeQuality.settingsValue(s.youtubeQuality),
             )
         }
     }
@@ -295,13 +297,15 @@ object People {
         /** Only where the theatre has `lobby.nowPlaying`, and only when it changed (C-4.8). */
         val showNowPlaying: Boolean? = null,
         val waitForEveryone: Boolean? = null,
+        /** Only where the theatre has `youtube.quality`, and only when it changed: "auto" or a height. */
+        val youtubeQuality: String? = null,
     ) {
         val isEmpty: Boolean get() = this == SettingsChange()
 
         /** Anything for `settings.update` itself (auto-advance and buffering go as their own messages, as Windows). */
         val hasScreenFields: Boolean
             get() = name != null || isPrivate != null || password != null || hidden != null || maxViewers != null || showDevices != null ||
-                showNowPlaying != null
+                showNowPlaying != null || youtubeQuality != null
     }
 
     sealed interface SettingsResult {
@@ -329,6 +333,9 @@ object People {
                 showNowPlaying = screen.showNowPlaying?.let { now -> d.showNowPlaying?.takeIf { it != now } },
                 autoAdvance = d.autoAdvance.takeIf { it != screen.autoAdvance },
                 waitForEveryone = d.waitForEveryone.takeIf { it != (screen.bufferingPolicy == "wait") },
+                youtubeQuality = me.sriharan.kino.core.media.YouTubeQuality.settingsValue(screen.youtubeQuality)?.let { now ->
+                    d.youtubeQuality?.takeIf { it != now }
+                },
             ),
         )
     }

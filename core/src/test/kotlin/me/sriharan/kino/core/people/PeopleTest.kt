@@ -184,6 +184,19 @@ class PeopleTest {
         assertTrue(on.hasScreenFields) // goes in settings.update
     }
 
+    /** YouTube quality (docs §6.3): only where the theatre has it, "auto" or a height, sent only when it changed. */
+    @Test fun youTubeQualityIsSentOnlyWhereOfferedAndChanged() {
+        assertNull(People.SettingsDraft.of(screen).youtubeQuality) // an older theatre: not offered
+        assertNull((change(People.SettingsDraft.of(screen).copy(youtubeQuality = "720")) as People.SettingsResult.Ok).change.youtubeQuality)
+        val offered = screen.copy(youtubeQuality = kotlinx.serialization.json.JsonPrimitive(1080))
+        val d = People.SettingsDraft.of(offered)
+        assertEquals("1080", d.youtubeQuality)
+        assertTrue((change(d, offered) as People.SettingsResult.Ok).change.isEmpty)
+        val auto = (change(d.copy(youtubeQuality = "auto"), offered) as People.SettingsResult.Ok).change
+        assertEquals(People.SettingsChange(youtubeQuality = "auto"), auto)
+        assertTrue(auto.hasScreenFields)
+    }
+
     @Test fun settingsSendOnlyWhatChanged() {
         val d = People.SettingsDraft.of(screen)
         assertTrue((change(d) as People.SettingsResult.Ok).change.isEmpty)

@@ -324,6 +324,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 seekChapter = controller::seekTo,
                 toggleRemaining = m::toggleRemaining,
                 setTracks = m::setTracks,
+                setYouTubeQuality = m::setYouTubeQuality,
             ),
             people = people.actions,
         ),

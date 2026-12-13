@@ -117,6 +117,8 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit,
         draft.showNowPlaying?.let { on ->
             SwitchRow("Show what's playing in the lobby (public screens only)", on, canEdit) { edit(draft.copy(showNowPlaying = it)) }
         }
+        // Only where the theatre has it (youtube.quality, docs §6.3); sent only when it changed.
+        draft.youtubeQuality?.let { q -> YouTubeQualitySetting(q, canEdit) { edit(draft.copy(youtubeQuality = it)) } }
         Text("When someone is buffering", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
         RadioRow("Keep playing (they catch up)", !draft.waitForEveryone, canEdit) { edit(draft.copy(waitForEveryone = false)) }
         RadioRow("Wait for everyone", draft.waitForEveryone, canEdit) { edit(draft.copy(waitForEveryone = true)) }
@@ -160,6 +162,34 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit,
         ConfirmDialog(
             title = "Close screen", text = "Close the screen for everyone?", confirm = "Close it", cancel = "Keep it",
             onConfirm = { p.closeScreen(); confirmClose = false }, onDismiss = { confirmClose = false },
+        )
+    }
+}
+
+/**
+ * The screen's YouTube quality (docs §15.6): the highest picture height for YouTube items on Kinos that play YouTube
+ * themselves; Auto, 144p … 4320p (8K). Each viewer may choose otherwise in Picture.
+ */
+@Composable
+private fun YouTubeQualitySetting(value: String, enabled: Boolean, change: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = me.sriharan.kino.core.media.YouTubeQuality.SETTINGS_CHOICES.firstOrNull { it.first == value }?.second ?: value
+    Column(Modifier.padding(top = 8.dp)) {
+        Text("YouTube quality", style = MaterialTheme.typography.labelLarge)
+        androidx.compose.foundation.layout.Box {
+            OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(label, Modifier.weight(1f))
+                Icon(KinoIcons.more, null)
+            }
+            androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                me.sriharan.kino.core.media.YouTubeQuality.SETTINGS_CHOICES.forEach { (v, l) ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(l) }, onClick = { open = false; change(v) })
+                }
+            }
+        }
+        Text(
+            "The highest picture for YouTube videos in Kino's own player. Each viewer may choose otherwise.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

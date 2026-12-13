@@ -67,6 +67,7 @@ import me.sriharan.kino.core.media.TrackChoice
 import me.sriharan.kino.core.media.TrackPart
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.VolumeRules
+import me.sriharan.kino.core.media.YouTubeQuality
 import me.sriharan.kino.core.media.ViewSettings
 import me.sriharan.kino.core.sync.SyncReadout
 import me.sriharan.kino.core.sync.SyncZone
@@ -127,6 +128,11 @@ data class MediaUiState(
     val canSeek: Boolean = false,
     // ---- Tracks for everyone (feature tracks.control, TracksUi.kt) ----
     val tracksForEveryone: TracksUiState = TracksUiState(),
+    // ---- Native YouTube (docs §15.6) --------------------------------------------------------------
+    /** A YouTube item plays in Kino's own player (libmpv); [youTube] is YouTube's player (the fallback). */
+    val youTubeNative: Boolean = false,
+    /** The Picture sheet's Quality part while a YouTube item plays natively; null otherwise. */
+    val youTubeQuality: YouTubeQualityUi? = null,
 ) {
     /** Subtitles are on (the button is highlighted, as on the web). */
     val subtitlesOn: Boolean get() = subShown != SubChoice.Off
@@ -164,6 +170,8 @@ class MediaActions(
     val toggleRemaining: () -> Unit = {},
     /** Tracks for everyone (TracksUi.kt): a part's default and lock with this device's tracks, or both null to clear. */
     val setTracks: (TrackPart, TrackChoice?, List<TrackChoice>?) -> Unit = { _, _, _ -> },
+    /** The viewer's own YouTube quality (Picture sheet), kept on the device. */
+    val setYouTubeQuality: (YouTubeQuality.Choice) -> Unit = {},
 )
 
 /** The player's sheets: Picture and sound was split into Picture and Audio (Windows 0.6.0, owner 2026-12-13). */
@@ -333,6 +341,7 @@ private fun VolumeSlider(volume: Double, set: (Double) -> Unit, caution: Color) 
 private fun PictureSheet(m: MediaUiState, a: MediaActions) {
     SheetTitle("Picture")
     Muted("Only on this device. Unless remembered for this file, they are your defaults for every file.")
+    m.youTubeQuality?.let { YouTubeQualityPart(it, a.setYouTubeQuality) }
     val v = m.view
     if (m.available) {
         ValueRow("Zoom", "${(v.zoom * 100).roundToInt()}%")

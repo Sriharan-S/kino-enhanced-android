@@ -35,6 +35,9 @@ import me.sriharan.kino.ui.refusalText
 import kotlinx.coroutines.flow.first
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.VolumeRules
+import me.sriharan.kino.core.media.YouTubeQuality
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import me.sriharan.kino.core.media.ViewSettings
 import me.sriharan.kino.core.net.TheatreException
 import me.sriharan.kino.core.protocol.Item
@@ -71,6 +74,9 @@ class MediaController(
         val indicator: String? = null,
         /** The theatre's refusal of this device's last tracks-for-everyone change, per part. */
         val trackErrors: Map<TrackPart, String> = emptyMap(),
+        /** The current YouTube item plays natively (libmpv), and its Quality part (ScreenController sets both). */
+        val ytNative: Boolean = false,
+        val ytQuality: YouTubeQualityUi? = null,
         /** The item whose file is loaded in the player, or null while none is (or it is loading). */
         val loaded: Item? = null,
     )
@@ -148,8 +154,8 @@ class MediaController(
         val offsetKey = SubtitleChoices.offsetKey(shown, b.subs, key)
         val picture = isPicture(shown, subTracks)
         MediaUiState(
-            available = item != null && !item.isYouTube,
-            youTube = item?.isYouTube == true,
+            available = item != null && (!item.isYouTube || l.ytNative),
+            youTube = item?.isYouTube == true && !l.ytNative,
             loaded = loaded != null,
             subOptions = SubtitleChoices.options(subTracks, b.subs, item?.id, item?.let { l.own[it.id] }, near.takeIf { loaded != null }),
             subShown = shown,
@@ -160,7 +166,7 @@ class MediaController(
             subOffsetMs = p.subtitleOffset(offsetKey),
             subOffsetEnabled = offsetKey != null,
             subStyle = p.subtitles.clamped(),
-            subApplies = SubtitleOptions.of(item?.isYouTube == true, shown != SubChoice.Off, picture),
+            subApplies = SubtitleOptions.of(item?.isYouTube == true && !l.ytNative, shown != SubChoice.Off, picture),
             audioTracks = if (loaded != null) tracks.filter { it.type == "audio" } else emptyList(),
             view = p.viewFor(key),
             perFile = p.hasOverride(key),
@@ -176,6 +182,8 @@ class MediaController(
             showRemaining = p.showRemaining,
             canSeek = b.self?.can(Permissions.PLAYBACK_SEEK) == true,
             tracksForEveryone = tracksUi(item, loaded != null, subTracks, b, l),
+            youTubeNative = item?.isYouTube == true && l.ytNative,
+            youTubeQuality = l.ytQuality.takeIf { item?.isYouTube == true && l.ytNative },
         )
     }
 
@@ -468,6 +476,17 @@ class MediaController(
     }
 
     private fun status(text: String?) = local.update { it.copy(status = text) }
+
+    // ---- Native YouTube (docs §15.6) ------------------------------------------------------------------
+
+    /** Whether the current YouTube item plays natively, and what its Quality part shows (from ScreenController). */
+    fun setYouTube(native: Boolean, quality: YouTubeQualityUi?) = local.update { it.copy(ytNative = native, ytQuality = quality) }
+
+    /** The viewer's own YouTube quality, kept on the device for every screen and video until Screen default. */
+    val youTubeChoice: kotlinx.coroutines.flow.Flow<YouTubeQuality.Choice> =
+        prefs.value.map { YouTubeQuality.Choice.of(it.youtubeQuality) }.distinctUntilChanged()
+
+    fun setYouTubeQuality(choice: YouTubeQuality.Choice) = prefs.update { it.copy(youtubeQuality = choice.pref) }
 
     // ---- Audio track ----------------------------------------------------------------------------
 

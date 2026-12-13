@@ -590,6 +590,8 @@ class ScreenSession(
         maxViewers: Int? = null, showDevices: Boolean? = null,
         /** Only where the theatre has `lobby.nowPlaying` ([ScreenInfo.showNowPlaying] not null), C-4.8. */
         showNowPlaying: Boolean? = null,
+        /** Only where the theatre has `youtube.quality`: "auto" or a height (sent as a number), docs §6.3. */
+        youtubeQuality: String? = null,
     ) = send(
         "settings.update", obj(
             "name" to name,
@@ -599,6 +601,7 @@ class ScreenSession(
             "maxViewers" to maxViewers,
             "showDevices" to showDevices,
             "showNowPlaying" to showNowPlaying,
+            "youtubeQuality" to youtubeQuality?.let(me.sriharan.kino.core.media.YouTubeQuality::wireValue),
         )
     )
 

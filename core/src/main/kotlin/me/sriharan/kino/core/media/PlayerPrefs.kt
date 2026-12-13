@@ -35,6 +35,8 @@ data class PlayerPrefs(
     val subtitleOffsets: Map<String, Double> = emptyMap(),
     /** The seek row's left time shows the time remaining instead of the time elapsed (C-12.15). */
     val showRemaining: Boolean = false,
+    /** The viewer's own YouTube quality (docs §15.6): `screen`, `auto` or a height; every screen and video. */
+    val youtubeQuality: String = YouTubeQuality.PREF_SCREEN,
 ) {
     /** The override if there is one, else the defaults; clamped. */
     fun viewFor(key: String?): ViewSettings = ((key?.let { perFile[it] }) ?: defaults).clamped()
