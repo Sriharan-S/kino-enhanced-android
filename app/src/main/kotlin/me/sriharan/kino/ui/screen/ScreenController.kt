@@ -87,7 +87,10 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     private var lastItemId: String? = null
 
     /** Subtitles, audio track, picture and sound (MediaController.kt). */
-    val media = MediaController(app, player, MediaPrefs(app, app.profile), viewModelScope)
+    val media = MediaController(app, player, MediaPrefs(app, app.profile), viewModelScope).also {
+        // Tracks for everyone: what changed here, and why a choice for everyone didn't apply (docs §13.8).
+        it.notify = { text -> showNotice(text) }
+    }
 
     private val _session = MutableStateFlow<ScreenSession?>(null)
     val session: StateFlow<ScreenSession?> = _session.asStateFlow()

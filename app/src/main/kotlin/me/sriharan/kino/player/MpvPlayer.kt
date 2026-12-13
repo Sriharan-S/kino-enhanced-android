@@ -319,6 +319,9 @@ class MpvPlayer(context: Context) : Playback {
 
     // ---- Tracks and chapters --------------------------------------------------------------------
 
+    /** Reads libmpv's track list now (a file just loaded: its change events may come a moment later). */
+    fun refreshTracks(): List<MediaTrack> = readTracks().also { _tracks.value = it }
+
     /** The loaded file's tracks of one type ("audio", "video", "sub"). */
     fun tracks(type: String): List<MediaTrack> = _tracks.value.filter { it.type == type }
 

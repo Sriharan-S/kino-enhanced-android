@@ -58,6 +58,8 @@ import me.sriharan.kino.core.media.PlayerPrefs
 import me.sriharan.kino.core.media.SubChoice
 import me.sriharan.kino.core.media.SubOption
 import me.sriharan.kino.core.media.SubtitleOptions
+import me.sriharan.kino.core.media.TrackChoice
+import me.sriharan.kino.core.media.TrackPart
 import me.sriharan.kino.core.media.SubtitleStyle
 import me.sriharan.kino.core.media.VolumeRules
 import me.sriharan.kino.core.media.ViewSettings
@@ -106,6 +108,8 @@ data class MediaUiState(
     val isHost: Boolean = false,
     val drift: Double = 0.0,
     val rate: Double = 1.0,
+    // ---- Tracks for everyone (feature tracks.control, TracksUi.kt) ----
+    val tracksForEveryone: TracksUiState = TracksUiState(),
 ) {
     /** Subtitles are on (the button is highlighted, as on the web). */
     val subtitlesOn: Boolean get() = subShown != SubChoice.Off
@@ -136,6 +140,8 @@ class MediaActions(
     val toggleMute: () -> Unit = {},
     val answerBoost: (Boolean) -> Unit = {},
     val setYouTubeControls: (Boolean) -> Unit = {},
+    /** Tracks for everyone (TracksUi.kt): a part's default and lock with this device's tracks, or both null to clear. */
+    val setTracks: (TrackPart, TrackChoice?, List<TrackChoice>?) -> Unit = { _, _, _ -> },
 )
 
 /** The player's sheets: Picture and sound was split into Picture and Audio (Windows 0.6.0, owner 2026-12-13). */
@@ -174,9 +180,9 @@ private fun SubtitlesSheet(m: MediaUiState, a: MediaActions) {
     SheetTitle("Subtitles")
     Label("Show")
     // The one showing is ticked; picking it again does nothing (Windows 0.6.2: never applied again by itself).
-    m.subOptions.forEach { RadioRow(it.label, it.choice == m.subShown) { if (it.choice != m.subShown) a.chooseSubtitle(it.choice) } }
+    m.subOptions.forEach { RadioRow(it.label, it.choice == m.subShown, enabled = m.tracksForEveryone.subEnabled(it.choice)) { if (it.choice != m.subShown) a.chooseSubtitle(it.choice) } }
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
-        OutlinedButton(onClick = a.loadSubtitleFile, enabled = m.subApplies.source) { Text("Load a file…") }
+        OutlinedButton(onClick = a.loadSubtitleFile, enabled = m.subApplies.source && m.tracksForEveryone.subFilesAllowed) { Text("Load a file…") }
         if (m.canShareSubs) CheckRow("Also share with viewers", m.shareSubs, a.setShareSubs, Modifier)
     }
     m.unshareName?.let {
@@ -184,6 +190,7 @@ private fun SubtitlesSheet(m: MediaUiState, a: MediaActions) {
         Muted("Removes it for everyone; anyone showing it goes back to Off")
     }
     m.subStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+    TracksForEveryonePart(TrackPart.Subtitle, m.tracksForEveryone, a.setTracks)
     Muted("Only on this device", Modifier.padding(top = 8.dp))
     val ok = m.subApplies
     // Only what applies to the subtitles shown is on; the reason says why the rest is off (Windows 0.6.0).
@@ -243,8 +250,9 @@ private fun AudioSheet(m: MediaUiState, a: MediaActions, onDone: () -> Unit) {
     } else {
         val one = m.audioTracks.size == 1
         // The track playing is ticked; picking it again does nothing (Windows 0.6.2). The sheet stays open.
-        m.audioTracks.forEach { t -> RadioRow(t.label, t.selected, enabled = !one) { if (!t.selected) a.selectAudio(t.id) } }
+        m.audioTracks.forEach { t -> RadioRow(t.label, t.selected, enabled = !one && m.tracksForEveryone.audioEnabled(t.id)) { if (!t.selected) a.selectAudio(t.id) } }
     }
+    if (!m.youTube) TracksForEveryonePart(TrackPart.Audio, m.tracksForEveryone, a.setTracks)
     Rule()
 
     if (m.inScreen) {
