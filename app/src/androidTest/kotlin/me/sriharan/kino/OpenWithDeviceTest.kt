@@ -78,7 +78,8 @@ class OpenWithDeviceTest {
         }
         val c = controller()
         val why = "solo=${c.solo.value} position=${c.player.positionFlow.value} paused=${c.player.pausedFlow.value} error=${c.player.errorFlow.value} " +
-            "session=${c.session.value?.currentItem?.value?.name} notices=${c.notices.value.joinToString { it.text }}"
+            "session=${c.session.value?.currentItem?.value?.name} notices=${c.notices.value.joinToString { it.text }} log: " +
+            runCatching { AppLog.runTail(25).joinToString(" / ") }.getOrDefault("?")
         android.util.Log.e("KinoDeviceTest", "$what: not within $ms ms; $why")
         throw AssertionError("$what: not within $ms ms; $why")
     }
