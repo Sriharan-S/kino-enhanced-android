@@ -71,6 +71,9 @@ data class LobbyUiState(
     /** The profile in use and the profiles on this phone (C-3.9); filled in by the app's root, not the view model. */
     val profile: String = Profiles.DEFAULT,
     val profiles: List<String> = listOf(Profiles.DEFAULT),
+    /** The last screen created here: Create a screen starts from its name and visibility (docs §13.9). */
+    val lastScreenName: String = "",
+    val lastScreenPrivate: Boolean = false,
 ) {
     /** Windows: the latest probe RTT of a usable theatre, else that theatre's last /lobby request time. */
     private val pings: Map<String, Double>
@@ -106,7 +109,7 @@ class LobbyViewModel(
     /** A theatre refused this version (C-19.5): the updater offers the update. */
     private val updateRequired: () -> Unit = {},
 ) : ViewModel() {
-    private val _state = MutableStateFlow(LobbyUiState(name = prefs.displayName ?: ""))
+    private val _state = MutableStateFlow(LobbyUiState(name = prefs.displayName ?: "", lastScreenName = prefs.lastScreenName ?: "", lastScreenPrivate = prefs.lastScreenPrivate))
     val state: StateFlow<LobbyUiState> = _state.asStateFlow()
 
     private var network: TheatreNetwork? = null
@@ -317,6 +320,9 @@ class LobbyViewModel(
                 if (theatre == null) return@busy showMessage("No theatre is reachable right now.")
                 s.problem(theatre)?.let { return@busy showMessage("${theatre.name} is unavailable right now ($it).") }
                 starter.create(net.api(theatre), theatre, req, displayName())
+                prefs.lastScreenName = req.name
+                prefs.lastScreenPrivate = req.visibility == "private"
+                _state.update { it.copy(lastScreenName = req.name, lastScreenPrivate = req.visibility == "private") }
             }
             }
         }

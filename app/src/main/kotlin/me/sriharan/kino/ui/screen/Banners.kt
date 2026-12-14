@@ -175,14 +175,14 @@ fun PlaylistItemMenuButton(state: ScreenUiState, item: Item, actions: ScreenActi
 
 @Composable
 fun PlaylistItemSheet(state: ScreenUiState, item: Item, actions: ScreenActions, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    me.sriharan.kino.ui.design.KinoSheet(me.sriharan.kino.ui.design.SheetKind.Panel, onDismiss, padded = false) {
         PlaylistItemContent(state, item, actions, onDismiss)
     }
 }
 
 @Composable
 fun PlaylistItemContent(state: ScreenUiState, item: Item, actions: ScreenActions, onDismiss: () -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Text(item.name, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         val list = itemActions(state, item, actions)

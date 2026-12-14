@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,12 +41,47 @@ fun AboutDialog(version: String, onClose: () -> Unit) {
 
 @Composable
 fun AboutCard(version: String, onClose: () -> Unit) {
-    val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(24.dp)) {
             Text("About Kino", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp))
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) { AboutBody(version) }
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onClose) { Text("Close") }
+            }
+        }
+    }
+}
+
+/**
+ * About as a page (wiki Reference-Android-Design §4: a destination the lobby's menu opens; Back and the arrow return):
+ * a top app bar and the same text.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun AboutPage(version: String, onBack: () -> Unit) {
+    androidx.compose.material3.Scaffold(
+        topBar = {
+            androidx.compose.material3.TopAppBar(
+                title = { Text("About Kino") },
+                navigationIcon = { androidx.compose.material3.IconButton(onClick = onBack) { androidx.compose.material3.Icon(me.sriharan.kino.ui.KinoIcons.arrowBack, "Back") } },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp).widthIn(max = 720.dp),
+        ) { AboutBody(version) }
+    }
+}
+
+/** The text: version, licence and source, what stays and what is shared, credits. */
+@Composable
+fun AboutBody(version: String) {
+    val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    run {
+        run {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     buildAnnotatedString {
                         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Kino") }
@@ -81,9 +117,6 @@ fun AboutCard(version: String, onClose: () -> Unit) {
                 )
                 Heading("Credits")
                 for (line in CREDITS) Text("· $line", style = MaterialTheme.typography.bodyMedium, color = muted)
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onClose) { Text("Close") }
             }
         }
     }

@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -177,23 +178,23 @@ class MediaActions(
 /** The player's sheets: Picture and sound was split into Picture and Audio (Windows 0.6.0, owner 2026-12-13). */
 enum class MediaSheet { Subtitles, Audio, Picture, Chapters }
 
-/** On a phone the player's menus are bottom sheets (C-23.6.3). */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The player's sheets (wiki Reference-Android-Design §5, Panel): a bottom sheet on a phone held upright, a side sheet
+ * beside the video otherwise, so the picture stays in view while it is adjusted.
+ */
 @Composable
 fun MediaSheetHost(sheet: MediaSheet?, onDismiss: () -> Unit, m: MediaUiState, a: MediaActions) {
     if (m.askBoost) BoostDialog(a.answerBoost)
     if (sheet == null) return
-    // Opens fully: the sheets are tall and scroll. (rememberModalBottomSheetState is deprecated in this BOM.)
-    @Suppress("DEPRECATION")
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+    me.sriharan.kino.ui.design.KinoSheet(me.sriharan.kino.ui.design.SheetKind.Panel, onDismiss) {
         MediaSheetContent(sheet, m, a, onDismiss)
     }
 }
 
+/** A sheet's content; its container scrolls it (KinoSheet, or a test's frame). */
 @Composable
 fun MediaSheetContent(sheet: MediaSheet, m: MediaUiState, a: MediaActions, onDone: () -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         when (sheet) {
             MediaSheet.Subtitles -> SubtitlesSheet(m, a)
             MediaSheet.Audio -> AudioSheet(m, a, onDone)
@@ -416,31 +417,31 @@ fun SyncDetails(m: MediaUiState, zone: SyncZone, pingMs: Double?, modifier: Modi
 // ---- Pieces ---------------------------------------------------------------------------------------
 
 @Composable
-private fun SheetTitle(text: String) {
-    Text(text, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-}
+private fun SheetTitle(text: String) = me.sriharan.kino.ui.design.SheetHeader(text)
 
+/** A group's title in a sheet (Title Small in primary, a heading), dimmed when what it names doesn't apply. */
 @Composable
 private fun Label(text: String, enabled: Boolean = true) {
     Text(
-        text, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        text, Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     )
 }
 
 @Composable
 private fun Muted(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Between groups: space, not a line (Material sheets separate groups by their titles). */
 @Composable
-private fun Rule() = HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+private fun Rule() = Spacer(Modifier.height(8.dp))
 
 @Composable
 private fun ValueRow(label: String, value: String, enabled: Boolean = true) {
     val colour = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colour)
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = if (enabled) MaterialTheme.colorScheme.primary else colour)
         Text(value, style = MaterialTheme.typography.labelLarge, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else colour)
     }
 }
@@ -469,48 +470,16 @@ private fun NudgeRow(enabled: Boolean, minus: String, plus: String, onMinus: () 
 }
 
 @Composable
-private fun RadioRow(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            label, style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        )
-    }
-}
+private fun RadioRow(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
+    me.sriharan.kino.ui.design.RadioRow(label, selected, enabled, onClick = onClick)
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, enabled: Boolean = true) {
-    Row(
-        modifier.heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange).padding(end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            label, style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        )
-    }
-}
+private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, enabled: Boolean = true) =
+    me.sriharan.kino.ui.design.CheckRow(label, checked, enabled, modifier = modifier, onChange = onChange)
 
 @Composable
-private fun SheetSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        )
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
-}
+private fun SheetSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
+    me.sriharan.kino.ui.design.SwitchRow(label, checked, enabled, onChange = onChange)
 
 /** The control row's buttons for the three sheets (wiki Reference-Player-Layout §6, right group). */
 @Composable

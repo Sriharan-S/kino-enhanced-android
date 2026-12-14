@@ -5,37 +5,16 @@ import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import me.sriharan.kino.core.identity.Profiles
-import me.sriharan.kino.core.media.Incoming
-import me.sriharan.kino.ui.lobby.AloneActions
-import me.sriharan.kino.ui.lobby.AloneUiState
-import me.sriharan.kino.ui.lobby.LobbyActions
-import me.sriharan.kino.ui.lobby.LobbyScreen
-import me.sriharan.kino.ui.lobby.LobbyViewModel
-import me.sriharan.kino.ui.lobby.UpdateActions
-import me.sriharan.kino.ui.screen.ScreenController
-import me.sriharan.kino.ui.screen.ScreenRoute
-import me.sriharan.kino.ui.solo.SoloRoute
+import me.sriharan.kino.ui.app.KinoApp
 import me.sriharan.kino.ui.theme.KinoTheme
 
 class MainActivity : ComponentActivity() {
@@ -60,107 +39,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         received.value = Received.from(intent)
     }
-}
-
-/** The app's root: the screen while in one, else the lobby. */
-@Composable
-fun KinoApp(app: KinoApplication, received: MutableStateFlow<Received?> = MutableStateFlow(null)) {
-    val controller: ScreenController = viewModel(factory = viewModelFactory { initializer { ScreenController(app) } })
-    val lobby: LobbyViewModel = viewModel(
-        factory = viewModelFactory { initializer { LobbyViewModel(app.http, app.prefs, app.kinoDir, controller, app.updates::updateRequired) } },
-    )
-    val session by controller.session.collectAsStateWithLifecycle()
-    val updates = app.updates
-    val updateState by updates.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-
-    // The update dialog offers itself only in the lobby (wiki Reference-Lobby-and-Screens §17).
-    val inLobby = session == null
-    LaunchedEffect(inLobby) {
-        updates.setInLobby(inLobby)
-        if (inLobby) lobby.reloadName() // Change name… in the screen saved a new one (C-3.2)
-    }
-    // Back from Android's "Install unknown apps" page: the update carries on if it was allowed.
-    LifecycleResumeEffect(updates) {
-        updates.resumed()
-        onPauseOrDispose {}
-    }
-
-    // A screen that ends (kicked, closed, a reconnect that gave up) returns to the lobby with the reason (C-19.2).
-    LaunchedEffect(controller) { controller.ended.collect { lobby.showMessage(it) } }
-    // From another app (C-13.6): an invite joins (leaving any current screen), as Windows does with kino:// (§9.3);
-    // files go to the screen as a drop does on Windows, or play alone; a shared link is added or played; shared text
-    // with an invite in it joins.
-    LaunchedEffect(lobby) {
-        received.collect { r ->
-            if (r == null) return@collect
-            received.value = null
-            when (r) {
-                is Received.Invite -> lobby.openInvite(r.text)
-                is Received.Files -> controller.receiveFiles(r.uris, lobby::showMessage)
-                is Received.Text -> when (val t = Incoming.text(r.text)) {
-                    is Incoming.Text.Invite -> lobby.openInvite("${t.link.theatreId}/${t.link.code}")
-                    is Incoming.Text.Link -> controller.receiveLink(t.url, lobby::showMessage)
-                    null -> if (controller.session.value != null) controller.say(Incoming.NOTHING_IN_TEXT) else lobby.showMessage(Incoming.NOTHING_IN_TEXT)
-                }
-            }
-        }
-    }
-
-    // Watch alone (wiki Reference-Playlist-and-Media §15): Open a file plays it here, outside any screen.
-    val solo by controller.solo.collectAsStateWithLifecycle()
-    val openAlone = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) controller.openAlone(uri)
-    }
-    val s = session
-    if (s != null) {
-        ScreenRoute(controller, s)
-        return
-    }
-    if (solo?.shown == true) {
-        SoloRoute(controller) { openAlone.launch(arrayOf("video/*", "audio/*")) }
-        return
-    }
-    val state by lobby.state.collectAsStateWithLifecycle()
-    // The lobby refreshes every 15 s only while it is on screen (wiki Reference-Lobby-and-Screens §3.3).
-    LifecycleResumeEffect(lobby) {
-        lobby.startAutoRefresh()
-        onPauseOrDispose { lobby.stopAutoRefresh() }
-    }
-    LobbyScreen(
-        state.copy(profile = app.profile, profiles = app.profiles.all),
-        LobbyActions(
-            setQuery = lobby::setQuery,
-            refresh = lobby::refreshNow,
-            join = lobby::joinFromText,
-            joinEntry = lobby::joinEntry,
-            setName = lobby::setName,
-            dismissMessage = lobby::dismissMessage,
-            submitPassword = lobby::submitPassword,
-            cancelPassword = lobby::cancelPassword,
-            create = { form -> lobby.create(form.request(), form.theatreId) },
-            switchProfile = { p -> (context as? Activity)?.let { switchProfile(it, app, p) } },
-        ),
-        updateState,
-        UpdateActions(
-            check = updates::checkNow,
-            offer = updates::offer,
-            updateNow = updates::updateNow,
-            skip = updates::skip,
-            close = updates::closeDialog,
-            cancel = updates::cancelDownload,
-            openSettings = { openInstallSettings(context) },
-            dismissNotice = updates::dismissNotice,
-            whatsNew = updates::whatsNew,
-        ),
-        AloneUiState(solo?.title, solo?.isFile == true),
-        AloneActions(
-            openFile = { openAlone.launch(arrayOf("video/*", "audio/*")) },
-            playLink = controller::playLinkAlone,
-            backToVideo = controller::backToVideo,
-            close = controller::closeAlone,
-        ),
-    )
 }
 
 /** The launch extra that picks a profile (C-3.9). */
@@ -188,7 +66,7 @@ private fun showProfileInRecents(activity: Activity, profile: String) {
 }
 
 /** Android's "Install unknown apps" page for Kino (the app's details page where a device has none). */
-private fun openInstallSettings(context: Context) {
+internal fun openInstallSettings(context: Context) {
     val uri = "package:${context.packageName}".toUri()
     try {
         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, uri))
