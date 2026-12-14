@@ -83,6 +83,30 @@ Use test media, not personal files. Tick a box only after seeing it work; write 
 - [ ] A YouTube link plays on both, in step; pause and seek follow; "Show YouTube's controls" brings back its quality
       menu. (Needs an up-to-date Android System WebView.)
 
+## 7a. Added in 0.5.0
+
+- [ ] Fullscreen (landscape) on the phone: the bottom controls are one slim seek row and one row of buttons, about a
+      fifth of the screen; the seek bar is easy to hit and drag (its dot grows); the times sit beside it; tapping the left
+      time switches to the time remaining and back.
+- [ ] A tap on the video never plays or pauses; in fullscreen it shows or hides the controls; double taps still seek on the
+      sides and switch fullscreen in the middle.
+- [ ] Audio: the tracks, the sync offset and the volume; past 100% asks ("Keep at 100%" / "Boost anyway"), and asks again
+      after Kino is swiped away and opened; "Volume 150% (boost)" shows over the video.
+- [ ] A file with chapters: the Chapters button names the chapter; the list shows pictures in their shape; a tap seeks.
+- [ ] A link on a slow network: the spinner, then "Buffering…" or "Loading…".
+- [ ] Subtitles off: timing and look greyed out; a PGS (Blu-ray) track: colour/outline/box greyed, size and position work.
+- [ ] A YouTube item plays in Kino's player (Kino's controls, captions in Subtitles, other languages in Audio), in sync
+      with the web; Picture's Quality changes it and reloads where everyone is; the screen setting YouTube quality works.
+      A video that can't play directly (age-restricted) falls back to YouTube's player with the notice.
+- [ ] Tracks for everyone: the host sets an audio track and subtitles for everyone and a limit; the other device switches
+      with a notice and greys out the rest; "Let everyone choose" frees it.
+- [ ] More reactions: the picker, a search, a skin tone; the quick bar puts your most used first next time.
+- [ ] A Google Drive share link plays; a private one says why. "Use my own link…" plays another copy in step.
+- [ ] Lobby: Join on a row shows "Joining…"; the host's Leave asks and says who takes over; tap your own viewer card to
+      rename.
+- [ ] Fullscreen chat pop-up: the video's edge glows in the sender's colour, the bubble has no outline.
+- [ ] Save diagnostics after a crash includes the log's end (and no chat text, codes or keys).
+
 ## 8. Profiles, leave and uninstall
 
 - [ ] Lobby, your name, Switch…: make a second profile; Kino restarts in it, shows its name, and is a different viewer

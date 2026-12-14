@@ -478,7 +478,7 @@ private fun FullscreenVideo(
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().alpha(alpha).background(Scrim)) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { TopLine(state, actions) }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).background(Scrim).padding(bottom = 4.dp).onSizeChanged { barHeight = it.height }.testTag("fullscreen-controls")) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(alpha).testTag("fullscreen-controls").background(Scrim).padding(bottom = 4.dp).onSizeChanged { barHeight = it.height }) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { Controls(state, actions, onScrim = true, openSheet = openSheet, panel = panel) }
             }
         }

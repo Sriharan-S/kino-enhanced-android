@@ -3,6 +3,65 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## 0.5.0 — 2026-12-14
+
+YouTube in Kino's own player, tracks chosen for everyone, much smaller fullscreen controls, and the changes Kino for
+Windows got from 0.4.1 to 0.6.2 that make sense on a phone. Tested in CI (unit and screenshot tests, device tests on an
+emulator), not yet on a phone by hand.
+
+- **YouTube plays in Kino's own player:** YouTube videos now play like a file or link, with Kino's controls, picture
+  settings, chapters and the same tight sync, and without ads. Their captions are in Subtitles (the uploader's first,
+  then YouTube's automatic ones, marked "auto-generated") and a video's other audio languages are in Audio. If Kino can't
+  open a video directly, or it shows no picture within 20 seconds, it plays in YouTube's own player as before and says
+  why; "YouTube's own controls" is only there then. Kino uses NewPipe Extractor for this (credited in About).
+- **YouTube quality:** whoever may change the screen's settings can set the highest YouTube quality for everyone (1080p
+  by default, or Auto, 144p to 4320p) where the theatre supports it. Picture lets you choose otherwise for yourself
+  ("Quality: 720p (your choice)"); Kino remembers it, and a change reloads the video where everyone is.
+- **Tracks for everyone:** the host (and anyone given "Choose tracks for everyone") can pick the audio track or subtitles
+  everyone uses for a video, and can limit which ones viewers may choose. Everyone switches at once and is told who chose
+  it; the tracks outside a limit are greyed out. Each viewer's copy is matched by language and name, so it works even when
+  copies differ. The setting is in Audio and Subtitles, under the tracks.
+- **Smaller controls in fullscreen:** the bar at the bottom took most of the screen on a phone held sideways. It is now one
+  slim seek bar with the times beside it and one row of buttons, about a fifth of the screen's height (76 dp: 21% on a
+  small phone, 18% on a large one). The seek bar is thin, its dot grows while you drag it, and it still takes your finger
+  a little above and below it, so it is as easy to hit as before.
+- **A tap on the video no longer plays or pauses** (as on Windows and the web): use the play button, a keyboard's Space
+  or the media notification. In fullscreen a tap shows or hides the controls. A double tap still seeks 10 seconds on the
+  sides and switches fullscreen in the middle.
+- **Picture and Audio are separate:** "Picture and sound" is now **Picture** (zoom, pan, aspect, fit, sync details,
+  remember, reset) and **Audio** (the sound-wave button: the audio tracks, your personal sync offset and the volume). The
+  track playing is ticked, and tapping it again does nothing.
+- **Volume boost asked each time:** going past 100% asks every time Kino starts ("Boost anyway" or "Keep at 100%"); Kino
+  always starts at 100% or less, the slider marks 100–200% as the boost, and a change shows "Volume 85%", "Volume 150%
+  (boost)" or "Muted" over the video for a moment. A keyboard's ↑ stops at 100% until you allowed the boost.
+- **Subtitles: only what applies is on.** With subtitles off, the timing and look are greyed out; for a subtitle track
+  made of pictures (Blu-ray and DVD rips) the colour, outline and box are greyed out, but the size and position now work.
+- **Chapters:** a video with chapters has a Chapters button that names the chapter playing. It lists every chapter with a
+  small picture (in the picture's own shape), its time and its name; tap one to jump there (for everyone, if you may seek).
+- **Time remaining:** tap the time left of the seek bar for the time remaining ("−1:23:45"); tap again for the time
+  elapsed. Kino remembers which.
+- **Buffering:** a small spinner shows in the middle of the video while it waits for data, a seek or a link to open (after
+  a moment, so quick seeks don't flash it), with "Buffering…" or "Loading…" under it after 2 seconds.
+- **Fullscreen chat glow on the screen's edge:** when a chat message pops up in fullscreen, the edge of the video glows in
+  the sender's colour (pulses twice and fades); the pop-up itself no longer has an outline.
+- **The room pill** at the top reads "Movie night · Aurora · 42 ms".
+- **Any emoji as a reaction:** where the theatre allows it, "More reactions" beside the reactions opens a searchable picker
+  of every emoji by category, with skin tones. The quick reactions are the eight you use most.
+- **Google Drive links play:** paste a Drive share link and Kino turns it into Drive's download link, names the item after
+  the file and shares a link every Kino can play. A file that isn't public, Drive's download limit, a virus-scan page or a
+  deleted file says so in plain words.
+- **Your own link for a link item:** a link's menu in the playlist has "Use my own link…", to play another copy for the same
+  item while staying in step; "Use the shared link" goes back.
+- **Join buttons in the lobby:** each screen has its own Join button with a spinner and "Joining…"; Create, Join, Check for
+  updates, Add a link and Match my files show a spinner while they work.
+- **The host can leave without closing the screen:** Leave asks first and says who takes over, or that the screen closes in
+  15 minutes if you don't come back (5 if nobody else is there).
+- **Viewer cards:** tap your own card to change your name; the device icon sits at the right.
+- **A log file for problems:** Kino keeps a log of each run on the phone (the last ten), never shown in the app and never
+  holding chat messages, passwords, invite codes or keys. Save diagnostics includes it, and the end of a run that crashed.
+- Not on Android: HDR on/off (Android's libmpv can't show HDR, so HDR videos are shown in normal colours), the mouse wheel
+  and Windows-only window behaviour.
+
 ## 0.4.2 — 2026-12-12
 
 Links named by their server (Google Drive), clearer reasons when a link won't play, and chat pop-ups at the bottom

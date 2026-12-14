@@ -121,8 +121,13 @@ class FullscreenControlsTest {
         show()
         compose.onNodeWithContentDescription("Time elapsed").performClick()
         assertEquals(1, remainingTaps)
+    }
+
+    @Config(qualifiers = "w915dp-h412dp-land-xxhdpi")
+    @Test fun theTimeRemainingCountsDown() {
         show(state.copy(media = state.media.copy(showRemaining = true)))
         compose.onNodeWithText("−01:37:46").assertExists()
+        compose.onNodeWithContentDescription("Time remaining").assertExists()
     }
 
     /** The Chapters button names the chapter playing (C-12.16). */
