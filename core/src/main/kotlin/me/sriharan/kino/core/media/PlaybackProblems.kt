@@ -13,11 +13,13 @@ package me.sriharan.kino.core.media
 class PlaybackProblems {
     private var codec: String? = null
     private var openFailed = false
+    private var outputFailed = false
 
     /** A new source starts loading. */
     fun reset() {
         codec = null
         openFailed = false
+        outputFailed = false
     }
 
     /**
@@ -32,6 +34,8 @@ class PlaybackProblems {
             return message
         }
         if (text.contains("Could not open codec", ignoreCase = true)) openFailed = true
+        // The picture's output couldn't start (no surface yet, the GPU refused): not the file's fault (docs §13.9).
+        if (text.contains("selected video_out", ignoreCase = true) || text.contains("suitable GPU context", ignoreCase = true)) outputFailed = true
         if (text.contains("Falling back to software decoding", ignoreCase = true)) openFailed = false
         return null
     }
@@ -39,6 +43,7 @@ class PlaybackProblems {
     /** The message for a load that ended with libmpv's [error] (a negative mpv error code). */
     fun endFile(isLink: Boolean, error: Int): String {
         codec?.let { return it }
+        if (outputFailed) return OUTPUT_FAILED
         if (openFailed) return OPEN_FAILED
         if (isLink) return LINK_FAILED
         return when (error) {
@@ -56,6 +61,7 @@ class PlaybackProblems {
         const val MPV_ERROR_NOTHING_TO_PLAY = -16
         const val MPV_ERROR_UNKNOWN_FORMAT = -17
 
+        const val OUTPUT_FAILED = "Kino couldn't show the picture on this device just now. Open the file again; if it keeps happening, restart Kino."
         const val OPEN_FAILED = "A codec in this file couldn't be opened. Try another copy of the file."
 
         /** The web's text for a link that won't play (its linkProblem; C-14.11). */

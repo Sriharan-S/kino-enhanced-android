@@ -141,7 +141,10 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setOptionString("sub-fonts-dir", configDir.path)
         // Options before init. Android draws through a Surface (gpu, OpenGL ES) and decodes with MediaCodec where it
         // can, falling back to software (C-15.1).
-        mpv.setOptionString("vo", "gpu")
+        // No picture output until a surface is attached ([attachSurface] switches to gpu): a file opened with Kino loads
+        // before the player's SurfaceView exists, and gpu without a surface fails the whole load ("Missing surface
+        // pointer" → "No video or audio streams selected"), found by the 0.6.0 Open with device test.
+        mpv.setOptionString("vo", "null")
         mpv.setOptionString("gpu-context", "android")
         mpv.setOptionString("opengl-es", "yes")
         mpv.setOptionString("hwdec", "mediacodec,mediacodec-copy")
@@ -245,9 +248,14 @@ class MpvPlayer(context: Context) : Playback {
 
     // ---- Surface ---------------------------------------------------------------------------
 
+    /** Whether a surface is attached (the picture goes to it); without one the output is null and loads still work. */
+    @Volatile var hasSurface = false
+        private set
+
     fun attachSurface(surface: Surface) {
         mpv.attachSurface(surface)
         mpv.setPropertyString("vo", "gpu")
+        hasSurface = true
     }
 
     fun surfaceSize(width: Int, height: Int) {
@@ -258,6 +266,7 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     fun detachSurface() {
+        hasSurface = false
         mpv.setPropertyString("vo", "null")
         mpv.detachSurface()
     }
