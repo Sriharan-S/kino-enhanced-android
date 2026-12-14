@@ -230,7 +230,11 @@ fun ScreenUi(
     val chrome = rememberPlayerChrome(PanelTab.entries[initialTab.coerceIn(0, 2)], initialSheet)
     val mode = PlayerLayout.mode(window, state.fullscreen)
     val alone = state.alone != null
-    CompositionLocalProvider(LocalPeopleOverlays provides overlays, LocalWindowClass provides window) {
+    CompositionLocalProvider(
+        LocalPeopleOverlays provides overlays, LocalWindowClass provides window,
+        // No Surface at the root (the video is black in immersive): the content colour is set here.
+        LocalContentColor provides if (mode == PlayerMode.Immersive) OnVideo.content else MaterialTheme.colorScheme.onSurface,
+    ) {
         // Back (§4): sheets and pages close themselves first (they are on top); then the side sheet, fullscreen, and
         // alone the lobby or in a screen leaving (the host is asked).
         BackHandler {

@@ -303,7 +303,7 @@ class ChatScreenshotTest {
     @Test fun typingKeepsTheVideoAndTheInput() {
         setScreen(sample, tab = 2, keyboard = true)
         compose.onNode(hasSetTextAction()).assertExists()
-        compose.onNodeWithText("Viewers 3").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Viewers, 3").assertDoesNotExist()
         compose.onRoot().captureRoboImage("build/screenshots/chat-typing-dark.png")
     }
 
@@ -311,7 +311,7 @@ class ChatScreenshotTest {
     @Config(qualifiers = "w411dp-h520dp-xxhdpi")
     @Test fun notTypingKeepsTheTabs() {
         setScreen(sample, tab = 2, keyboard = false)
-        compose.onNodeWithText("Viewers 3").assertExists()
+        compose.onNodeWithContentDescription("Viewers, 3").assertExists()
     }
 
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")

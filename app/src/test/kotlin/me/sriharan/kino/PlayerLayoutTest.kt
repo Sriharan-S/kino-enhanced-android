@@ -54,8 +54,9 @@ class PlayerLayoutTest {
 
     @Test fun stackedVideoKeepsItsShapeAndLeavesRoom() {
         assertEquals(411f * 9f / 16f, PlayerLayout.stackedVideoHeight(411f, 891f, null), 0.5f)
-        // A 2.39:1 film is shorter; a portrait video is held to 4:3; never more than 45% of the height.
-        assertEquals(411f / 2.39f, PlayerLayout.stackedVideoHeight(411f, 891f, 2.39), 0.5f)
+        // A 2.2:1 film is shorter, a wider one is held to 21:9; a portrait video is held to 4:3; never more than 45% of the height.
+        assertEquals(411f / 2.2f, PlayerLayout.stackedVideoHeight(411f, 891f, 2.2), 0.5f)
+        assertEquals(411f * 9f / 21f, PlayerLayout.stackedVideoHeight(411f, 891f, 2.76), 0.5f) // held to 21:9
         assertEquals(411f * 3f / 4f, PlayerLayout.stackedVideoHeight(411f, 891f, 9.0 / 16.0), 0.5f)
         assertEquals(1280f * 0.45f, PlayerLayout.stackedVideoHeight(800f, 1280f, 4.0 / 3.0), 0.5f)
     }

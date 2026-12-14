@@ -97,7 +97,7 @@ class AdaptiveScreenshotTest {
     private val ep3 = Item("i3", "url", "Trailer", 151.0, "https://example.com/trailer.mp4")
     private val media = MediaUiState(
         available = true, loaded = true, canSeek = true, videoAspect = 16.0 / 9.0,
-        audioTracks = listOf(MediaTrack(1, "audio", "English", "eng", selected = true), MediaTrack(2, "audio", "Commentary", "eng")),
+        audioTracks = listOf(MediaTrack(1, "audio", "English", selected = true, lang = "eng"), MediaTrack(2, "audio", "Commentary", selected = false, lang = "eng")),
         chapters = listOf(ChapterRow(0, 0.0, "00:00:00", "Cold open"), ChapterRow(1, 300.0, "00:05:00", "Titles")),
     )
     private val screen = ScreenUiState(
