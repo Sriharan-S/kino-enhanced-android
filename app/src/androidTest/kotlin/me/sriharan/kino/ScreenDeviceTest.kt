@@ -197,24 +197,27 @@ class ScreenDeviceTest {
         runBlocking { s.play() }
         waitFor("the https link plays", 30_000, { controller.player.errorFlow.value }) { (controller.player.positionFlow.value ?: 0.0) > 1.0 }
 
-        // A YouTube item (the WebView on kino.sriharan.me/yt).
+        // A YouTube item (0.5.0): played natively in libmpv (NewPipe Extractor), or in YouTube's player (the WebView on
+        // kino.sriharan.me/yt) after the fallback. YouTube often refuses cloud machines (CI's emulator): then the item
+        // plays, or says why it can't (the fallback's error), and holds nothing up, as the web's browser test.
         runBlocking { s.loadYouTube(me.sriharan.kino.core.media.YouTube.watchUrl(YT_ID), "Big Buck Bunny") }
-        waitFor("the YouTube item gets ready", 30_000, { controller.youtube.errorFlow.value }) { controller.youtube.readyFlow.value == YT_ID }
-        // Playing it: YouTube refuses playback on CI's emulator (error 150, "not allowed in other apps", for a video that
-        // plays in any browser and in Kino for Windows; YouTube limits players on cloud machines). So, as the web's browser
-        // test: it plays, or says why it can't, and doesn't hold anything up. The WebView, the page and the bridge are
-        // proved by the cue above.
         runBlocking { s.play() }
-        val until = System.currentTimeMillis() + 30_000
+        val until = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < until) {
-            if ((controller.youtube.positionFlow.value ?: 0.0) > 1.0) return
+            val item = s.currentItem.value
+            val native = item?.isYouTube == true && !controller.youTubeActive.value && s.engine.loadedItemId == item.id
+            if (native && (controller.player.positionFlow.value ?: 0.0) > 1.0) {
+                android.util.Log.i("KinoDeviceTest", "YouTube played natively")
+                return
+            }
+            if (controller.youTubeActive.value && (controller.youtube.positionFlow.value ?: 0.0) > 1.0) return
             controller.youtube.errorFlow.value?.let {
                 android.util.Log.w("KinoDeviceTest", "YouTube didn't play here, and said why: $it")
                 return
             }
             Thread.sleep(200)
         }
-        fail("the YouTube item plays or says why it can't", "neither within 30 s")
+        fail("the YouTube item plays or says why it can't", "neither within 60 s")
     }
 
     private companion object {

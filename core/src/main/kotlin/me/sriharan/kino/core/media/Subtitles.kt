@@ -19,6 +19,8 @@ data class MediaTrack(
     val codec: String? = null,
     val channels: Int? = null,
     val forced: Boolean? = null,
+    /** An external track libmpv reads from a link (YouTube's captions and audio languages), not a file on the device. */
+    val remote: Boolean = false,
 ) {
     companion object {
         /** `title · LANG · codec · {n} ch`, the empty parts left out, else `Track {id}` (as Windows). */

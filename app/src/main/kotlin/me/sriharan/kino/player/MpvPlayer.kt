@@ -478,6 +478,7 @@ class MpvPlayer(context: Context) : Playback {
                 id, type, label, str("selected") == "yes", yt == null && str("external") == "yes",
                 lang = lang, title = title, codec = codec, channels = channels,
                 forced = str("forced")?.let { it == "yes" },
+                remote = str("external-filename")?.let { it.startsWith("http://") || it.startsWith("https://") } == true,
             )
         }
     }

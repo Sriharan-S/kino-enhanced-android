@@ -102,7 +102,7 @@ class MediaController(
      * Which of libmpv's tracks come with the video and can be chosen for everyone: by default the non-external ones;
      * natively played YouTube counts its captions and audio languages too (they are external in libmpv).
      */
-    var comesWithVideo: (MediaTrack) -> Boolean = TrackMatch.fromTheFile
+    var comesWithVideo: (MediaTrack) -> Boolean = { t -> TrackMatch.fromTheFile(t) || (local.value.ytNative && t.remote) }
 
 
     /** The current item's same-named subtitle file, if one came with its file (C-17.2; ScreenController finds it). */
