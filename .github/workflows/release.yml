@@ -56,7 +56,13 @@ jobs:
           KINO_GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
         run: |
           if [ -z "$KINO_GIPHY_API_KEY" ]; then echo "::warning::No GIPHY_API_KEY secret: this release has no GIF search"; fi
-          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease --console=plain
+          # Gradle's output to a file too, so a failure can be shown as annotations (job logs need admin rights to read).
+          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease --console=plain 2>&1 | tee gradle.log; exit ${PIPESTATUS[0]}
+      - name: Failure as annotations
+        if: failure()
+        run: |
+          node tools/report-test-failures.mjs core/build/test-results/test app/build/test-results/testDebugUnitTest || true
+          grep -E "What went wrong|FAILED|Exception|error:|e: |Could not|Missing class|R8" -A2 gradle.log 2>/dev/null | head -40 | sed 's/^/::error title=gradle.log::/' || true
       - name: Name the APKs and checksum them
         env:
           VERSION: ${{ steps.version.outputs.version }}
