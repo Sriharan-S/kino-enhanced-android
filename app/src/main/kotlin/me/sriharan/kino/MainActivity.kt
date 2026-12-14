@@ -42,7 +42,10 @@ class MainActivity : ComponentActivity() {
 
     /** What another app handed the running Kino (also the device tests' way in, as Open with delivers it). */
     fun receive(intent: Intent) {
-        received.value = Received.from(intent)
+        val r = Received.from(intent)
+        // What came in, without names or addresses: the action, the address's scheme and type, what Kino made of it.
+        me.sriharan.kino.core.log.KinoLog.ui("received ${intent.action?.substringAfterLast('.')} ${intent.data?.scheme ?: "-"} ${intent.type ?: "-"} → ${r?.javaClass?.simpleName ?: "nothing"}")
+        received.value = r
     }
 }
 

@@ -68,6 +68,7 @@ class OpenWithDeviceTest {
     private fun openWithKino(uri: Uri) {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         compose.runOnUiThread { compose.activity.receive(intent) }
+        compose.waitForIdle()
     }
 
     private fun waitUntil(what: String, ms: Long, done: () -> Boolean) {

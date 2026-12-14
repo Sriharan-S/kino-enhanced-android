@@ -1176,7 +1176,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             val s = _session.value
             val item = s?.currentItem?.value
             val needsFile = item != null && item.isLocal && item.id !in _mapping.value
-            when (Incoming.decide(media.size, s != null, needsFile, s?.can(Permissions.PLAYLIST_ADD) == true, opened)) {
+            val action = Incoming.decide(media.size, s != null, needsFile, s?.can(Permissions.PLAYLIST_ADD) == true, opened)
+            KinoLog.ui("${if (opened) "opened" else "shared"}: ${uris.size} file(s), ${media.size} media, ${subs.size} subtitles → $action")
+            when (action) {
                 Incoming.Action.None -> if (s == null) lobbyMessage(Incoming.NOT_MEDIA) else {
                     keepBeside(subFiles)
                     showNotice(if (subs.isNotEmpty()) FolderMedia.SUBTITLES_KEPT else Incoming.NOTHING)
