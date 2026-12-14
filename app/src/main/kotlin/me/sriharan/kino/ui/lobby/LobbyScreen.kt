@@ -68,7 +68,12 @@ import me.sriharan.kino.core.lobby.LobbyQuery
 import me.sriharan.kino.core.lobby.LobbySort
 import me.sriharan.kino.core.lobby.TheatreStatus
 import me.sriharan.kino.core.lobby.VisibilityFilter
+import me.sriharan.kino.ui.Busy
+import me.sriharan.kino.ui.BusyLabel
 import me.sriharan.kino.ui.KinoIcons
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import me.sriharan.kino.ui.theme.LocalKinoColors
 import me.sriharan.kino.update.UpdateUiState
 import kotlin.math.roundToInt
@@ -137,8 +142,8 @@ fun LobbyScreen(
             item { Headline() }
             updates.notice?.let { notice -> item { UpdateNoticeCard(notice, updateActions) } }
             state.message?.let { msg -> item { MessageCard(msg, actions.dismissMessage) } }
-            item { StartCard(enabled = state.theatres != null) { createDialog = true } }
-            item { JoinCard(enabled = state.theatres != null, onJoin = actions.join) }
+            item { StartCard(enabled = state.theatres != null && state.working == null, busy = state.working == LobbyViewModel.CREATE) { createDialog = true } }
+            item { JoinCard(enabled = state.theatres != null && state.working == null, busy = state.working == LobbyViewModel.JOIN_CARD, onJoin = actions.join) }
             item { AloneRow(alone, aloneActions) }
             item { ScreensHeader(state.refreshing, actions.refresh) }
             item { Filters(state, actions.setQuery) }
@@ -148,7 +153,9 @@ fun LobbyScreen(
                 state.lobbies == null -> item { EmptyBox("Looking for screens…") }
                 entries.isEmpty() && state.filtered -> item { EmptyBox("No screens match.") }
                 entries.isEmpty() -> item { EmptyBox("No public screens right now. Create one!") }
-                else -> items(entries, key = { it.key }) { e -> ScreenRow(e) { actions.joinEntry(e) } }
+                else -> items(entries, key = { it.key }) { e ->
+                    ScreenRow(e, joining = state.working == e.key, canJoin = state.working == null, error = state.rowErrors[e.key]) { actions.joinEntry(e) }
+                }
             }
             item {
                 Column(Modifier.padding(top = 8.dp)) {
@@ -222,18 +229,21 @@ private fun ActionCard(title: String, text: String, content: @Composable () -> U
 }
 
 @Composable
-private fun StartCard(enabled: Boolean, onCreate: () -> Unit) {
+private fun StartCard(enabled: Boolean, busy: Boolean = false, onCreate: () -> Unit) {
     ActionCard("Start a screen", "Pick a name; invite people with a code or a link.") {
         Button(onClick = onCreate, enabled = enabled, modifier = Modifier.height(56.dp), contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
-            Icon(KinoIcons.add, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Create a screen")
+            if (!busy) {
+                Icon(KinoIcons.add, null)
+                Spacer(Modifier.width(8.dp))
+            }
+            // A small spinner and "Creating…" while it creates (Windows 0.6.1).
+            BusyLabel("Create a screen", busy, Busy.CREATING)
         }
     }
 }
 
 @Composable
-private fun JoinCard(enabled: Boolean, onJoin: (String) -> Unit) {
+private fun JoinCard(enabled: Boolean, busy: Boolean = false, onJoin: (String) -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
     val canJoin = enabled && code.isNotBlank()
     ActionCard("Join one", "Type the 6-letter code, or paste an invite link.") {
@@ -249,7 +259,7 @@ private fun JoinCard(enabled: Boolean, onJoin: (String) -> Unit) {
                 modifier = Modifier.weight(1f).semantics { contentDescription = "Screen code or invite link" },
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { onJoin(code) }, enabled = canJoin, modifier = Modifier.height(56.dp)) { Text("Join") }
+            Button(onClick = { onJoin(code) }, enabled = canJoin, modifier = Modifier.height(56.dp)) { BusyLabel("Join", busy, Busy.JOINING) }
         }
     }
 }
@@ -357,43 +367,60 @@ private fun EmptyBox(text: String) {
     }
 }
 
+/**
+ * One screen in the list (Windows 0.6.1): its own **Join** button instead of the whole row being tappable. While it
+ * joins, the button shows a small spinner and "Joining…" (the other rows' buttons wait); a failure shows under it.
+ */
 @Composable
-private fun ScreenRow(e: LobbyEntry, onClick: () -> Unit) {
+private fun ScreenRow(e: LobbyEntry, joining: Boolean = false, canJoin: Boolean = true, error: String? = null, onJoin: () -> Unit) {
     val full = e.isFull
     Surface(
-        onClick = onClick,
-        enabled = !full,
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().alpha(if (full) 0.6f else 1f),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (e.isPrivate) {
-                        Icon(KinoIcons.lock, "Private screen", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-                        Spacer(Modifier.width(6.dp))
+        Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (e.isPrivate) {
+                            Icon(KinoIcons.lock, "Private screen", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(e.screen.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(e.screen.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val parts = listOfNotNull(e.screen.host?.let { "Hosted by $it" }, e.theatre.name, e.pingMs?.let { "${it.roundToInt()} ms" })
+                    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // What's playing, while the host shows it (public screens, C-4.8): one line; TalkBack reads the whole title.
+                    e.nowPlaying?.let { line ->
+                        Text(
+                            line, Modifier.testTag("now-playing"),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(KinoIcons.viewers, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (full) "Full" else "${e.screen.viewers}/${e.screen.maxViewers}", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { contentDescription = if (full) "Full" else "${e.screen.viewers} of ${e.screen.maxViewers} viewers" },
+                        )
+                    }
                 }
-                val parts = listOfNotNull(e.screen.host?.let { "Hosted by $it" }, e.theatre.name, e.pingMs?.let { "${it.roundToInt()} ms" })
-                Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // What's playing, while the host shows it (public screens, C-4.8): one line; TalkBack reads the whole title.
-                e.nowPlaying?.let { line ->
-                    Text(
-                        line, Modifier.testTag("now-playing"),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = onJoin,
+                    enabled = !full && canJoin,
+                    modifier = Modifier.semantics { contentDescription = if (joining) "Joining ${e.screen.name}" else "Join ${e.screen.name}" },
+                ) { BusyLabel(if (full) "Full" else "Join", joining, Busy.JOINING) }
             }
-            Spacer(Modifier.width(12.dp))
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(KinoIcons.viewers, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (full) "Full" else "${e.screen.viewers}/${e.screen.maxViewers}", style = MaterialTheme.typography.labelLarge)
-                }
+            error?.let {
+                Text(
+                    it, Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }

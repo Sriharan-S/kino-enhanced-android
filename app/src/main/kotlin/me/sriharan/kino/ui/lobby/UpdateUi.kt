@@ -92,8 +92,9 @@ fun VersionFooter(updates: UpdateUiState, onCheck: () -> Unit) {
             modifier = Modifier.weight(1f, fill = false),
         )
         Spacer(Modifier.width(4.dp))
+        // A small spinner in the button while it checks (Windows 0.6.1).
         TextButton(onClick = onCheck, enabled = !updates.checking) {
-            Text(if (updates.checking) "Checking…" else "Check for updates")
+            me.sriharan.kino.ui.BusyLabel("Check for updates", updates.checking, me.sriharan.kino.ui.Busy.CHECKING)
         }
     }
 }

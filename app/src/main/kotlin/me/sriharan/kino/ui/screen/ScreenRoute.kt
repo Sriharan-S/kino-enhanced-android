@@ -1,5 +1,6 @@
 package me.sriharan.kino.ui.screen
 
+import me.sriharan.kino.core.people.HostLeave
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
@@ -194,22 +195,70 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
     }
 
     // Back leaves fullscreen first, then the screen.
+    // The host is asked before leaving (Windows 0.6.1): who takes over, or when the screen closes; everyone else just goes.
+    var askLeave by remember { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (self?.isHost == true) {
+            askLeave = true
+        } else {
+            controller.leaveNow()
+        }
+    }
+    if (askLeave) {
+        ConfirmDialog(
+            title = HostLeave.TITLE, text = HostLeave.textFor(people.coHosts, viewers, self?.id), confirm = HostLeave.YES,
+            onConfirm = { askLeave = false; controller.leaveNow() }, onDismiss = { askLeave = false },
+        )
+    }
     BackHandler {
         if (fullscreen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        else controller.leaveNow()
+        else leave()
     }
 
     val saveDiag = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         if (uri != null) controller.saveDiagnostics(uri)
     }
     var addingLink by remember { mutableStateOf(false) }
+    // While a link is checked the dialog stays, the pressed button showing a spinner (Windows 0.6.1); a refusal (a
+    // Drive file that isn't public…) shows in it.
+    var linkBusy by remember { mutableStateOf<Boolean?>(null) }
+    var linkError by remember { mutableStateOf<String?>(null) }
     if (addingLink) {
         AddLinkDialog(
             canAdd = s.can(Permissions.PLAYLIST_ADD_EXTERNAL),
-            onAdd = { text, openNow -> addingLink = false; controller.addLink(text, openNow) },
-            onDismiss = { addingLink = false },
+            onAdd = { text, openNow ->
+                linkBusy = openNow
+                linkError = null
+                controller.addLink(text, openNow) { why ->
+                    linkBusy = null
+                    linkError = why
+                    if (why == null) addingLink = false
+                }
+            },
+            onDismiss = { addingLink = false; linkError = null },
+            busy = linkBusy, error = linkError,
         )
     }
+    // Use my own link… for a link item (C-14.13): the same dialog, with Use this link.
+    var ownLinkFor by remember { mutableStateOf<me.sriharan.kino.core.protocol.Item?>(null) }
+    ownLinkFor?.let { target ->
+        AddLinkDialog(
+            canAdd = true,
+            onAdd = { text, _ ->
+                linkBusy = false
+                linkError = null
+                controller.setOwnLink(target, text) { why ->
+                    linkBusy = null
+                    linkError = why
+                    if (why == null) ownLinkFor = null
+                }
+            },
+            onDismiss = { ownLinkFor = null; linkError = null },
+            busy = linkBusy, error = linkError, ownFor = target.name,
+        )
+    }
+    val ownLinks by controller.ownLinks.collectAsStateWithLifecycle()
+    val matching by controller.matching.collectAsStateWithLifecycle()
 
     var inviting by remember { mutableStateOf(false) }
     val theatreId = theatre?.id
@@ -273,12 +322,14 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         actionError = people.error,
         canRename = me.sriharan.kino.core.protocol.ProtocolInfo.Features.NAME_SET in features,
         busy = busy,
+        ownLinks = ownLinks.mapValues { it.value.name },
+        matching = matching,
     )
     val m = controller.media
     ScreenUi(
         state,
         ScreenActions(
-            leave = controller::leaveNow,
+            leave = leave,
             togglePlay = controller::togglePlay,
             seekTo = controller::seekTo,
             seekBy = controller::seekBy,
@@ -297,6 +348,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             invite = { if (canInvite) inviting = true },
             rename = controller::rename,
             addLink = { addingLink = true },
+            useOwnLink = { ownLinkFor = it },
+            useSharedLink = controller::useSharedLink,
             skip = controller::skip,
             saveDiagnostics = { saveDiag.launch(controller.diagnosticsFileName()) },
             resumeFrom = controller::resumeFromOffer,

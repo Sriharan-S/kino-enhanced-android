@@ -138,7 +138,7 @@ fun PeopleOverlayHost(state: ScreenUiState, actions: ScreenActions) {
     val p = actions.people
     when (val o = overlays.open) {
         null -> {}
-        PeopleOverlay.Settings -> SettingsDialog(state, p, close, actions.saveDiagnostics)
+        PeopleOverlay.Settings -> SettingsDialog(state, p, close, actions.saveDiagnostics, leave = { close(); actions.leave() })
         PeopleOverlay.Roles -> RolesDialog(state, p, close)
         is PeopleOverlay.Overrides -> OverridesDialog(state, o.id, p, close)
         is PeopleOverlay.Viewer -> {
@@ -293,47 +293,46 @@ fun PeopleList(state: ScreenUiState, actions: ScreenActions) {
     }
 }
 
-/** One viewer (§6.2): colour dot, device icon (C-10.3), name, chat-muted mark and badges; then status and ping. */
+/**
+ * One viewer's card (Windows 0.5.0/0.6.0): colour dot, the name with the chat-muted mark and badges (host, co-host,
+ * roles), the status and ping under it, and the device's icon on the right (C-10.3). A tap on someone opens what you
+ * may do to them; a tap on your own card is **Change your name…** where the theatre allows it (C-3.2; the separate
+ * Change name button is gone, as on Windows).
+ */
 @Composable
 fun ViewerRow(v: ViewerInfo, state: ScreenUiState, onActions: (() -> Unit)?, onRename: (() -> Unit)? = null) {
+    val onTap = onRename ?: onActions
+    val tapLabel = if (onRename != null) RENAME_LABEL else "Actions for ${v.name}"
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().alpha(if (v.connected) 1f else 0.5f)
-            .then(if (onActions != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onActions) else Modifier),
+            .then(if (onTap != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = tapLabel, onClick = onTap) else Modifier),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             ColourDot(dotColour(v, state.roles), 10)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (state.screen?.showDevices != false) DeviceIcon(v.device)
                     Text(v.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (v.muted) Icon(KinoIcons.mute, "Chat-muted", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     ViewerBadges(v, state)
                 }
                 ViewerDetail(v, state.screen?.showDevices != false)
+                if (onRename != null) Text(RENAME_LABEL, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
-            if (onRename != null) RenameButton(onRename)
-            if (onActions != null) {
+            if (state.screen?.showDevices != false) {
+                Box(Modifier.padding(horizontal = 8.dp)) { DeviceIcon(v.device) }
+            }
+            if (onActions != null && onRename == null) {
                 IconButton(onClick = onActions) { Icon(KinoIcons.more, "Actions for ${v.name}") }
             }
         }
     }
 }
 
-/** `Change name…` on your own row (C-3.2), with the web's tooltip `Change your name` on a long press. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RenameButton(onClick: () -> Unit) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text("Change your name") } },
-        state = rememberTooltipState(),
-    ) {
-        TextButton(onClick = onClick) { Text("Change name…") }
-    }
-}
+/** What a tap on your own card does (Windows 0.6.0). */
+const val RENAME_LABEL = "Change your name…"
 
 /**
  * The viewer's platform (C-10.3, as the web): a 14 dp monochrome icon before the name, the platform's name as its
@@ -349,7 +348,7 @@ private fun DeviceIcon(device: String?) {
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        Icon(icon, label, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(icon, label, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

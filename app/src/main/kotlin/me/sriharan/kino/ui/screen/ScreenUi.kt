@@ -107,6 +107,7 @@ import me.sriharan.kino.core.media.Shortcuts
 import me.sriharan.kino.core.media.ResumePositions
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
+import me.sriharan.kino.core.media.OwnLinks
 import me.sriharan.kino.core.protocol.ChatMessage
 import me.sriharan.kino.core.protocol.CoHostInfo
 import me.sriharan.kino.core.protocol.Item
@@ -173,6 +174,10 @@ data class ScreenUiState(
     // ---- Lead, 0.5.0 ----
     /** What the player waits for: the spinner in the middle of the video (Windows 0.6.1). */
     val busy: Busy = Busy.None,
+    /** This viewer's own links for link items (item id → its name; C-14.13). */
+    val ownLinks: Map<String, String> = emptyMap(),
+    /** Match my files… is reading files: its buttons show a spinner (Windows 0.6.1). */
+    val matching: Boolean = false,
 )
 
 /** What the player waits for (wiki Reference-Player-Layout §14.1): nothing, a file or link opening, or data or a seek. */
@@ -206,6 +211,9 @@ class ScreenActions(
     val invite: () -> Unit = {},
     /** Change name…'s Save (C-3.2): keeps the name for this profile and sends `name.set`. */
     val rename: (String) -> Unit = {},
+    /** Use my own link… for a link item (opens the dialog), and Use the shared link (C-14.13). */
+    val useOwnLink: (Item) -> Unit = {},
+    val useSharedLink: (Item) -> Unit = {},
     val chat: ChatActions = ChatActions(),
     val media: MediaActions = MediaActions(),
     val people: PeopleActions = PeopleActions(),
@@ -525,7 +533,16 @@ private fun VideoMessage(state: ScreenUiState, actions: ScreenActions) {
             )
         }
         item == null -> Triple("Waiting for the host", "Nothing is playing yet.", null)
-        state.error != null -> Triple("Can't play here", state.error, if (item.isLocal) "Choose another copy…" to { actions.pickFor(item) } else null)
+        state.error != null -> Triple(
+            "Can't play here", state.error,
+            when {
+                item.isLocal -> "Choose another copy…" to { actions.pickFor(item) }
+                // A link that didn't play (Windows 0.6.0): play another link of your own, or go back to the shared one.
+                item.isYouTube -> null
+                item.id in state.ownLinks -> OwnLinks.USE_SHARED to { actions.useSharedLink(item) }
+                else -> OwnLinks.USE to { actions.useOwnLink(item) }
+            },
+        )
         item.isLocal && item.id !in state.mapping ->
             Triple("Choose your copy", "${item.name}${item.duration?.let { " · ${clock(it)}" } ?: ""}\nKino never sends video. Pick your own copy of this file.", "Choose file…" to { actions.pickFor(item) })
         state.zone == SyncZone.Waiting -> Triple(null, "Your copy has ended. Waiting for the others…", null)
@@ -812,8 +829,10 @@ private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Your copies:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = actions.matchFiles) { Text("Match my files…") }
-                TextButton(onClick = actions.matchFolder) { Text("Match a folder…") }
+                TextButton(onClick = actions.matchFiles, enabled = !state.matching) {
+                    me.sriharan.kino.ui.BusyLabel("Match my files…", state.matching, me.sriharan.kino.ui.Busy.MATCHING)
+                }
+                TextButton(onClick = actions.matchFolder, enabled = !state.matching) { Text("Match a folder…") }
             }
         }
         if (state.playlist.isEmpty()) item {
@@ -831,7 +850,7 @@ private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
                     Column(Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontWeight = if (current) FontWeight.SemiBold else null)
-                        val (detail, caution) = rowDetail(item, state.mapping[item.id])
+                        val (detail, caution) = rowDetail(item, state.mapping[item.id], state.ownLinks[item.id])
                         Text(detail, style = MaterialTheme.typography.bodySmall,
                             color = if (caution) LocalKinoColors.current.warning else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -846,8 +865,9 @@ private fun PlaylistTab(state: ScreenUiState, actions: ScreenActions) {
 }
 
 /** The row's second line, as Windows writes it (wiki Reference-Playlist-and-Media §5.4); true when it is a caution. */
-private fun rowDetail(item: Item, file: LocalFile?): Pair<String, Boolean> {
+private fun rowDetail(item: Item, file: LocalFile?, ownLink: String? = null): Pair<String, Boolean> {
     val len = item.duration?.let { "${clock(it)} · " } ?: ""
+    if (ownLink != null && !item.isLocal && !item.isYouTube) return (len + OwnLinks.row(ownLink)) to false
     if (!item.isLocal) return (len + if (item.isYouTube) "YouTube" else "link") to false
     if (file == null) return "${len}Pick your file" to true
     return when (MediaMatch.compare(item, file)) {

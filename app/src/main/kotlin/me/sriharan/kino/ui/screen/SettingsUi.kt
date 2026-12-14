@@ -1,5 +1,7 @@
 package me.sriharan.kino.ui.screen
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,8 +45,8 @@ import me.sriharan.kino.core.protocol.Permissions
 import me.sriharan.kino.ui.KinoIcons
 
 @Composable
-fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}) {
-    PeoplePage(onDismiss = onClose) { SettingsContent(state, p, onClose, saveDiagnostics) }
+fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}, leave: () -> Unit = {}) {
+    PeoplePage(onDismiss = onClose) { SettingsContent(state, p, onClose, saveDiagnostics, leave) }
 }
 
 /**
@@ -53,7 +55,7 @@ fun SettingsDialog(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, 
  * acting host).
  */
 @Composable
-fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}) {
+fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit, saveDiagnostics: () -> Unit = {}, leave: () -> Unit = {}) {
     val screen = state.screen ?: return PageScaffold("Screen settings", onClose) { Hint("Connecting…") }
     val canEdit = state.can(Permissions.SCREEN_SETTINGS)
     val canInvite = state.can(Permissions.SCREEN_INVITE)
@@ -139,6 +141,8 @@ fun SettingsContent(state: ScreenUiState, p: PeopleActions, onClose: () -> Unit,
         }
         if (state.self?.isHost == true) {
             GroupHeading("Close the screen")
+            // Leaving without closing it (Windows 0.6.1): asks first, saying who takes over or when it closes.
+            OutlinedButton(onClick = leave, modifier = Modifier.semantics { contentDescription = "Leave without closing the screen" }) { Text(me.sriharan.kino.core.people.HostLeave.BUTTON) }
             val error = MaterialTheme.colorScheme.error
             OutlinedButton(
                 onClick = { confirmClose = true },

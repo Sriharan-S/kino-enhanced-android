@@ -50,4 +50,28 @@ object DiagReport {
     )
 
     fun saved(count: Int, fileName: String) = "Saved $count entries to $fileName."
+
+    /** The header's line naming the run's log file (Android 0.5.0, as Windows 0.6.1). */
+    fun logLine(logName: String?): String =
+        if (logName == null) "log file none" else "log file $logName (this run; Kino keeps the last ten runs in its own storage on this phone)"
+
+    /** How many of this run's log lines a saved file includes, after the diagnostics. */
+    const val RUN_LOG_LINES = 300
+
+    /**
+     * What follows the diagnostics in a saved file: the end of the previous run's log when it didn't end normally
+     * ([previousEnd] says how), then the end of this run's log.
+     */
+    fun appendix(previousEnd: String?, previousTail: List<String>, runTail: List<String>): String {
+        val sb = StringBuilder()
+        if (previousEnd != null && previousTail.isNotEmpty()) {
+            sb.append("\n# The previous run ended: ").append(previousEnd).append(". Its last ").append(previousTail.size).append(" log lines:\n")
+            previousTail.forEach { sb.append(it).append('\n') }
+        }
+        if (runTail.isNotEmpty()) {
+            sb.append("\n# This run's log, the last ").append(runTail.size).append(" lines:\n")
+            runTail.forEach { sb.append(it).append('\n') }
+        }
+        return sb.toString()
+    }
 }

@@ -57,8 +57,15 @@ data class LobbyUiState(
     val name: String = "",
     /** The message card: join errors, end-of-session reasons. */
     val message: String? = null,
-    /** The busy card: "Looking for CODE…", "Joining <name>…", "Creating your screen…". */
+    /** The busy card: "Looking for CODE…", "Joining <name>…" (an invite opened from outside). */
     val busy: String? = null,
+    /**
+     * What a button is doing (Windows 0.6.1): a screen row's key ("Joining…" on its Join), [JOIN_CARD] (the code's
+     * Join) or [CREATE] (Create a screen). The other Join buttons wait meanwhile.
+     */
+    val working: String? = null,
+    /** Why joining a row failed, under that row (row key → reason), until it is tried again. */
+    val rowErrors: Map<String, String> = emptyMap(),
     val password: PasswordPrompt? = null,
     val refreshing: Boolean = false,
     /** The profile in use and the profiles on this phone (C-3.9); filled in by the app's root, not the view model. */
@@ -186,26 +193,45 @@ class LobbyViewModel(
     fun joinFromText(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return showMessage("Enter a screen code.")
+        if (_state.value.working != null) return
         val link = InviteLink.tryParse(t)
         viewModelScope.launch {
-            if (link != null) joinInvite(link) else joinByCode(InviteLink.normaliseCode(t))
+            working(JOIN_CARD) { if (link != null) joinInvite(link) else joinByCode(InviteLink.normaliseCode(t)) }
         }
     }
 
-    /** A row: resolve on that theatre; full, closed or unreachable say why (§6). */
+    /**
+     * A row's Join (Windows 0.6.1): resolve on that theatre; its button shows a spinner and "Joining…" (the other Join
+     * buttons wait), and why it failed (full, closed, unreachable, refused) shows under that row.
+     */
     fun joinEntry(e: LobbyEntry) {
-        if (e.isFull) return showMessage("“${e.screen.name}” is full.")
+        if (_state.value.working != null) return
+        if (e.isFull) return rowError(e.key, "“${e.screen.name}” is full.")
         val net = network ?: return
         viewModelScope.launch {
-            busy("Looking for ${e.screen.code}…") {
-                val screen = net.api(e.theatre).resolve(e.screen.code)
-                if (screen == null) {
-                    showMessage("“${e.screen.name}” has closed.")
-                    refresh(probe = false)
-                } else {
-                    beginJoin(ResolvedScreen(net.api(e.theatre), e.theatre, screen))
+            working(e.key) {
+                busy("Looking for ${e.screen.code}…") {
+                    val screen = net.api(e.theatre).resolve(e.screen.code)
+                    if (screen == null) {
+                        rowError(e.key, "“${e.screen.name}” has closed.")
+                        refresh(probe = false)
+                    } else {
+                        beginJoin(ResolvedScreen(net.api(e.theatre), e.theatre, screen))
+                    }
                 }
             }
+        }
+    }
+
+    private fun rowError(key: String, text: String) = _state.update { it.copy(rowErrors = it.rowErrors + (key to text)) }
+
+    /** While [block] runs, [what]'s button shows its spinner and no busy card shows; a failure goes under a row. */
+    private suspend fun working(what: String, block: suspend () -> Unit) {
+        _state.update { it.copy(working = what, rowErrors = it.rowErrors - what, message = null) }
+        try {
+            block()
+        } finally {
+            _state.update { it.copy(working = null) }
         }
     }
 
@@ -281,7 +307,9 @@ class LobbyViewModel(
     /** The create dialog's Create (§7.2): the chosen theatre, or the fastest usable one. */
     fun create(req: CreateScreenRequest, theatreId: String?) {
         val net = network ?: return showMessage("The theatre list is still loading.")
+        if (_state.value.working != null) return
         viewModelScope.launch {
+            working(CREATE) {
             busy("Creating your screen…") {
                 if (System.currentTimeMillis() - lastProbeAt > REPROBE_MS) refresh(probe = true)
                 val s = _state.value
@@ -290,27 +318,37 @@ class LobbyViewModel(
                 s.problem(theatre)?.let { return@busy showMessage("${theatre.name} is unavailable right now ($it).") }
                 starter.create(net.api(theatre), theatre, req, displayName())
             }
+            }
         }
     }
 
     /** An empty name joins as "Viewer" (not saved), as on Windows. */
     private fun displayName(): String = prefs.displayName ?: "Viewer"
 
+    /**
+     * Runs [block] with the busy card (an invite opened from outside), or, while a button is [LobbyUiState.working],
+     * with that button's spinner instead. A failure is the message card's, or that row's.
+     */
     private suspend fun busy(text: String, block: suspend () -> Unit) {
-        _state.update { it.copy(busy = text, message = null) }
+        val button = _state.value.working
+        if (button == null) _state.update { it.copy(busy = text, message = null) }
         try {
             block()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            showMessage(friendlyError(e))
+            val why = friendlyError(e)
+            if (button != null && button != JOIN_CARD && button != CREATE) rowError(button, why) else showMessage(why)
             if (e is TheatreException && e.code == "update_required") updateRequired()
         } finally {
-            _state.update { it.copy(busy = null) }
+            if (button == null) _state.update { it.copy(busy = null) }
         }
     }
 
     companion object {
+        /** [LobbyUiState.working] for the Join card's button and for Create a screen. */
+        const val JOIN_CARD = "join-card"
+        const val CREATE = "create"
         const val AUTO_REFRESH_MS = 15_000L
         const val REPROBE_MS = 60_000L
     }

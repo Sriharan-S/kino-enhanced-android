@@ -2,6 +2,7 @@
 
 package me.sriharan.kino.ui.screen
 
+import me.sriharan.kino.core.media.OwnLinks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -153,6 +154,12 @@ private fun itemActions(state: ScreenUiState, item: Item, actions: ScreenActions
         if (state.can(Permissions.PLAYLIST_REORDER)) {
             if (index > 0) add(ItemAction("Move up", KinoIcons.arrowBack, 90f, false) { p.moveItem(item.id, index - 1) })
             if (index >= 0 && index < state.playlist.size - 1) add(ItemAction("Move down", KinoIcons.arrowBack, -90f, false) { p.moveItem(item.id, index + 1) })
+        }
+        // Your own link for a link item (Windows 0.6.0, C-14.13): for everyone, only on this device.
+        if (!item.isLocal && !item.isYouTube) {
+            val own = item.id in state.ownLinks
+            add(ItemAction(if (own) OwnLinks.USE_ANOTHER else OwnLinks.USE, KinoIcons.link, 0f, false) { actions.useOwnLink(item) })
+            if (own) add(ItemAction(OwnLinks.USE_SHARED, KinoIcons.undock, 0f, false) { actions.useSharedLink(item) })
         }
         if (state.can(Permissions.PLAYLIST_REMOVE)) add(ItemAction("Remove from playlist", KinoIcons.close, 0f, true) { p.removeItem(item.id) })
     }

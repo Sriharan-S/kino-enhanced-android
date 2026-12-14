@@ -289,6 +289,9 @@ class MpvPlayer(context: Context) : Playback {
         _opening.value = true
         _chapters.value = emptyList()
         _chapter.value = -1
+        // Google's hosts are asked as a browser asks them (Windows 0.6.1); every other link with libmpv's own agent.
+        if (isLink) mpv.setPropertyString("user-agent", me.sriharan.kino.core.media.LinkProbe.userAgentFor(uri.toString()))
+        me.sriharan.kino.core.log.KinoLog.info("player", "loadfile ${me.sriharan.kino.core.log.LogText.url(uri.toString())}")
         mpv.command(arrayOf("loadfile", target, "replace"))
     }
 
