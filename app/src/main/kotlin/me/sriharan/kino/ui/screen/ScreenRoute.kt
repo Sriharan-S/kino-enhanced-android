@@ -355,7 +355,9 @@ private fun screenState(controller: ScreenController, s: ScreenSession, fullscre
  * the window changes. It decides fullscreen (a phone rotates; a larger window goes immersive in place), hides the
  * system bars while immersive, keeps the display awake while playing, and releases the orientation lock on leaving.
  */
-@SuppressLint("SourceLockedOrientationActivity")
+// The read-through to the controller below is on purpose: the collected values drive recomposition, the direct read
+// only bridges the frame between them (StateFlowValueCalledInComposition).
+@SuppressLint("SourceLockedOrientationActivity", "StateFlowValueCalledInComposition")
 @Composable
 fun PlayerRoute(controller: ScreenController, lobby: me.sriharan.kino.ui.lobby.LobbyViewModel, openFile: () -> Unit) {
     val session by controller.session.collectAsStateWithLifecycle()
