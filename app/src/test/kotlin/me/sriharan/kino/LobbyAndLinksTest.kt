@@ -70,6 +70,8 @@ class LobbyAndLinksTest {
         compose.waitForIdle()
     }
 
+    /** Tall, so the lazy list composes the rows under the cards. */
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun eachRowHasItsOwnJoinButton() {
         val joined = mutableListOf<String>()
         lobbyPage(lobby, joined)
@@ -79,6 +81,7 @@ class LobbyAndLinksTest {
         assertEquals(listOf("Anime club"), joined)
     }
 
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun aJoinShowsJoiningAndTheOthersWait() {
         lobbyPage(lobby.copy(working = "aurora/7K3QXM", rowErrors = mapOf("aurora/Q2W8ZR" to "“Anime club” has closed.")))
         compose.onNodeWithText("Joining…").assertExists()
@@ -88,9 +91,12 @@ class LobbyAndLinksTest {
         compose.onRoot().captureRoboImage("build/screenshots/lobby-joining-dark.png")
     }
 
-    @Test fun createAndJoinCardsShowTheirSpinner() {
+    @Test fun createShowsItsSpinner() {
         lobbyPage(lobby.copy(working = LobbyViewModel.CREATE))
         compose.onNodeWithText("Creating…").assertExists()
+    }
+
+    @Test fun theJoinCardShowsItsSpinner() {
         lobbyPage(lobby.copy(working = LobbyViewModel.JOIN_CARD))
         compose.onAllNodesWithText("Joining…").assertCountEquals(1)
     }
