@@ -91,17 +91,6 @@ private val TIME_12 = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
 /** The viewers list's badge for someone muted or hidden here (§8.3). */
 fun quietBadge(quiet: String): String = if (quiet == ChatRules.HIDE) "chat hidden" else "pop-ups muted"
 
-/** The Chat tab's label: "Chat" and, while there are unread messages, a pill with the number ("99+" above 99) (§4). */
-@Composable
-fun ChatTabLabel(unread: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Chat")
-        if (unread > 0) {
-            Badge(Modifier.padding(start = 6.dp).semantics { contentDescription = "$unread unread" }) { Text(ChatRules.unreadText(unread)) }
-        }
-    }
-}
-
 /**
  * A message's menu, and the viewers list's (§8.3): their name, then the two choices as toggles. Choosing one replaces
  * the other; choosing it again undoes it.
