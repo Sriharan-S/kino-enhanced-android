@@ -19,6 +19,26 @@ class IncomingTest {
     }
 
     @Test
+    fun opened_with_kino_in_a_screen_is_open_now_with_permission() {
+        // Open with Kino (docs §13.9): one file, playlist.add → Open now; the other rules as a share.
+        assertEquals(Action.OpenNow, Incoming.decide(1, inScreen = true, currentNeedsFile = false, canAdd = true, opened = true))
+        assertEquals(Action.PlayHere, Incoming.decide(1, inScreen = false, currentNeedsFile = false, canAdd = false, opened = true))
+        assertEquals(Action.UseAsCopy, Incoming.decide(1, inScreen = true, currentNeedsFile = true, canAdd = true, opened = true))
+        assertEquals(Action.Add, Incoming.decide(2, inScreen = true, currentNeedsFile = false, canAdd = true, opened = true))
+        assertEquals(Action.Match, Incoming.decide(1, inScreen = true, currentNeedsFile = false, canAdd = false, opened = true))
+        assertEquals(Action.Add, Incoming.decide(1, inScreen = true, currentNeedsFile = false, canAdd = true, opened = false))
+    }
+
+    @Test
+    fun one_file_that_matches_nothing_offers_play_alone_instead() {
+        assertEquals(true, Incoming.offerAlone(1, matchedAny = false))
+        assertEquals(false, Incoming.offerAlone(1, matchedAny = true))
+        assertEquals(false, Incoming.offerAlone(3, matchedAny = false))
+        assertEquals("Film.mkv can't play for everyone: you can't add to this screen's playlist.", Incoming.cantPlayForEveryone("Film.mkv"))
+        assertEquals("Play alone instead", Incoming.PLAY_ALONE_INSTEAD)
+    }
+
+    @Test
     fun windows_texts_after_adding() {
         assertEquals("Added Film.mkv.", Incoming.added(1, 0, "Film.mkv"))
         assertEquals("Added 3 files.", Incoming.added(3, 0, "a"))

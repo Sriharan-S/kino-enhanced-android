@@ -8,20 +8,34 @@ import me.sriharan.kino.core.InviteLink
  * texts; shared text is an invite, a link, or nothing Kino can use.
  */
 object Incoming {
-    enum class Action { None, PlayHere, UseAsCopy, Add, Match }
+    enum class Action { None, PlayHere, UseAsCopy, Add, OpenNow, Match }
 
     /**
      * Windows' `DropPlan.For`, first rule that applies: no media files → nothing; not in a screen → play the first one
      * here, alone; one file while the current item is a local one with no file here → use it as your copy; with
-     * `playlist.add` → add (files already on the playlist are only matched); otherwise → match only.
+     * `playlist.add` → add (files already on the playlist are only matched), or, for one file [opened] with Kino (docs
+     * §13.9, Windows' `OpenMedia` in a screen), Open now (a file already on the playlist is played); otherwise → match
+     * only (and one file that matches nothing offers Play alone instead, [offerAlone]).
      */
-    fun decide(mediaFiles: Int, inScreen: Boolean, currentNeedsFile: Boolean, canAdd: Boolean): Action = when {
+    fun decide(mediaFiles: Int, inScreen: Boolean, currentNeedsFile: Boolean, canAdd: Boolean, opened: Boolean = false): Action = when {
         mediaFiles == 0 -> Action.None
         !inScreen -> Action.PlayHere
         mediaFiles == 1 && currentNeedsFile -> Action.UseAsCopy
-        canAdd -> Action.Add
+        canAdd -> if (opened && mediaFiles == 1) Action.OpenNow else Action.Add
         else -> Action.Match
     }
+
+    /**
+     * Matched only (no `playlist.add`): one file that is now no item's file can't play for everyone, so the notice
+     * [cantPlayForEveryone] offers [PLAY_ALONE_INSTEAD] (docs §13.9). Several files keep the plain `Matched m of l`.
+     */
+    fun offerAlone(mediaFiles: Int, matchedAny: Boolean): Boolean = mediaFiles == 1 && !matchedAny
+
+    /** The sticky notice for a file opened or shared in a screen that it can't join (with [PLAY_ALONE_INSTEAD]). */
+    fun cantPlayForEveryone(file: String) = "$file can't play for everyone: you can't add to this screen's playlist."
+
+    /** The notice's button: leaves the screen (no question: a host can always add) and plays the file alone. */
+    const val PLAY_ALONE_INSTEAD = "Play alone instead"
 
     const val NOTHING = "Nothing to add: share video or audio files with Kino (or a link)."
     const val NOT_MEDIA = "Those aren't video or audio files."

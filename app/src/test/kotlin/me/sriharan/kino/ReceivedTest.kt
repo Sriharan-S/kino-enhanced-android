@@ -20,7 +20,7 @@ class ReceivedTest {
     @Test
     fun invites_open_with_and_shares() {
         assertEquals(Received.Invite("kino://join/aurora/7K3QXM"), Received.from(Intent(Intent.ACTION_VIEW, Uri.parse("kino://join/aurora/7K3QXM"))))
-        assertEquals(Received.Files(listOf(video)), Received.from(Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/mp4")))
+        assertEquals(Received.Files(listOf(video), opened = true), Received.from(Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/mp4")))
 
         val one = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, video)
         assertEquals(Received.Files(listOf(video)), Received.from(one))
