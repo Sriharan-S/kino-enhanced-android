@@ -118,9 +118,13 @@ class ScreenshotTest {
     @Test fun soloResumed() {
         compose.setContent {
             KinoTheme(dark = true) {
-                me.sriharan.kino.ui.solo.SoloScreen(
-                    me.sriharan.kino.ui.solo.SoloUiState("The Show S01E01.mkv", 754.0, 1425.2, playing = true, resumedAt = 754.0),
-                    me.sriharan.kino.ui.solo.SoloActions(),
+                val item = Item("alone", "local", "The Show S01E01.mkv", 1425.2)
+                me.sriharan.kino.ui.screen.ScreenUi(
+                    screenSample.copy(
+                        item = item, playlist = emptyList(), viewers = emptyList(), position = 754.0, duration = 1425.2, playing = true,
+                        alone = me.sriharan.kino.ui.screen.AloneInfo("The Show S01E01.mkv", resumedAt = 754.0),
+                    ),
+                    me.sriharan.kino.ui.screen.ScreenActions({}, {}, {}, {}, {}, {}, {}, {}, {}),
                 ) {}
             }
         }
