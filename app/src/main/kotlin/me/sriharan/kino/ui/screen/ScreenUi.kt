@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -920,7 +921,9 @@ private fun Notices(state: ScreenUiState, actions: ScreenActions, modifier: Modi
     if (state.progress == null && state.notices.isEmpty()) return
     Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(if (onVideo) 8.dp else 0.dp)) {
         state.progress?.let { Notice(it, null, onVideo) }
-        state.notices.forEach { n -> key(n.id) { Notice(n.text, if (n.sticky) ({ actions.dismissNotice(n.id) }) else null, onVideo) } }
+        state.notices.forEach { n ->
+            key(n.id) { Notice(n.text, if (n.sticky) ({ actions.dismissNotice(n.id) }) else null, onVideo, n.action?.let { label -> label to { actions.noticeAction(n.id) } }) }
+        }
     }
 }
 

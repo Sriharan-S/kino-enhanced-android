@@ -83,7 +83,7 @@ class LobbyActions(
  * scrolling at 360 × 640 (C-23.7.1); from 600 dp wide (a phone on its side, tablets, foldables) the Start card is a
  * supporting pane beside the screens (Material's SupportingPaneScaffold).
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun LobbyScreen(
     state: LobbyUiState,

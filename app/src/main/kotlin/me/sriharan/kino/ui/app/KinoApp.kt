@@ -76,7 +76,7 @@ fun KinoApp(app: KinoApplication, received: MutableStateFlow<Received?> = Mutabl
             received.value = null
             when (r) {
                 is Received.Invite -> lobby.openInvite(r.text)
-                is Received.Files -> controller.receiveFiles(r.uris, lobby::showMessage)
+                is Received.Files -> controller.receiveFiles(r.uris, lobby::showMessage, r.opened)
                 is Received.Text -> when (val t = Incoming.text(r.text)) {
                     is Incoming.Text.Invite -> lobby.openInvite("${t.link.theatreId}/${t.link.code}")
                     is Incoming.Text.Link -> controller.receiveLink(t.url, lobby::showMessage)
@@ -118,6 +118,17 @@ private fun LobbyRoute(app: KinoApplication, lobby: LobbyViewModel, controller: 
     val updateState by updates.state.collectAsStateWithLifecycle()
     val solo by controller.solo.collectAsStateWithLifecycle()
     val state by lobby.state.collectAsStateWithLifecycle()
+    // A YouTube link opened or shared outside a screen (docs §13.9): Android can't play it alone, so Make it a screen
+    // opens straight away; the new screen starts with it.
+    val pendingYouTube by controller.pendingYouTube.collectAsStateWithLifecycle()
+    val startsWith by controller.makeScreenWith.collectAsStateWithLifecycle()
+    if (pendingYouTube != null) {
+        me.sriharan.kino.ui.lobby.CreateDialog(
+            state, onCreate = { form -> lobby.create(form.request(), form.theatreId) },
+            onDismiss = { controller.clearPendingYouTube(); lobby.dismissMessage() },
+            startsWith = me.sriharan.kino.ui.lobby.StartsWith(startsWith ?: "the YouTube video", null), error = state.message,
+        )
+    }
     // The lobby refreshes every 15 s only while it is on screen (wiki Reference-Lobby-and-Screens §3.3).
     LifecycleResumeEffect(lobby) {
         lobby.startAutoRefresh()
@@ -156,6 +167,7 @@ private fun LobbyRoute(app: KinoApplication, lobby: LobbyViewModel, controller: 
             playLink = controller::playLinkAlone,
             backToVideo = controller::backToVideo,
             close = controller::closeAlone,
+            makeScreenWith = controller::startWithYouTube,
         ),
     )
 }
