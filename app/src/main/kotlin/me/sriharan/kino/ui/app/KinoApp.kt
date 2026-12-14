@@ -97,7 +97,12 @@ fun KinoApp(app: KinoApplication, received: MutableStateFlow<Received?> = Mutabl
         val onPlayer = nav.currentDestination?.hasRoute<PlayerDestination>() == true
         when (destination) {
             AppDestination.Player -> if (!onPlayer) nav.navigate(PlayerDestination) { popUpTo<LobbyDestination> { inclusive = false }; launchSingleTop = true }
-            AppDestination.Lobby -> if (onPlayer) nav.popBackStack<LobbyDestination>(inclusive = false)
+            AppDestination.Lobby -> {
+                // A moment's grace, checked again: alone becoming a screen passes through neither for an instant.
+                kotlinx.coroutines.delay(150)
+                val now = AppDestination.of(controller.session.value != null, controller.solo.value?.shown == true)
+                if (onPlayer && now == AppDestination.Lobby) nav.popBackStack<LobbyDestination>(inclusive = false)
+            }
         }
     }
     NavHost(

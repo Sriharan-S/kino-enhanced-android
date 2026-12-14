@@ -107,6 +107,33 @@ Use test media, not personal files. Tick a box only after seeing it work; write 
 - [ ] Fullscreen chat pop-up: the video's edge glows in the sender's colour, the bubble has no outline.
 - [ ] Save diagnostics after a crash includes the log's end (and no chat text, codes or keys).
 
+## 7b. Added in 0.6.0 (the redesign, Open with Kino, Make it a screen)
+
+- [ ] Open with from a file manager: long-press a video, Open with, Kino is listed; it plays at once, alone, where you
+      left it last time; a .srt of the same name shared with it is under Subtitles ("Next to the video").
+- [ ] Open with from a browser download (Chrome's Downloads, tap a downloaded .mp4/.mkv): Kino is offered and plays it.
+      A video link in the browser offers Kino too and plays it alone.
+- [ ] With Kino open in the lobby or alone, open another video with Kino: it replaces what played, no question.
+- [ ] In a screen as host, open a video with Kino: it plays for everyone (Open now). As a viewer without "add to
+      playlist", one that matches nothing shows the notice with **Play alone instead**, which leaves and plays it alone.
+- [ ] Make it a screen while a file plays alone at, say, 5:00: Create (the last name and visibility filled in), the
+      screen starts at 5:00 playing, the picture doesn't blink or restart; a second device joins and is in step. Same while
+      paused: it stays paused. Turn off the network and try: it keeps playing alone and says why.
+- [ ] A YouTube link opened or shared with Kino outside a screen: Make it a screen opens straight away; the screen starts
+      with that video.
+- [ ] Picture, Audio and Subtitles alone: zoom, an audio track, a subtitle track and your own .srt all apply.
+- [ ] Phone upright: video at the top, controls, then the tabs with counts and the unread badge; typing in Chat keeps the
+      video and the input above the keyboard.
+- [ ] Turn the phone while playing: the video never restarts or goes black; Viewers/Playlist/Chat open beside the video;
+      a chat message being typed survives the turn.
+- [ ] Sheets: on a phone upright they slide up and drag down to close; on its side they open from the right with the
+      video still visible; nothing is cut off at the bottom; the keyboard never covers a field (Create, Add a link).
+- [ ] Back: a sheet, then the side panel, then fullscreen, then the lobby (alone) or the leave question (host); the
+      predictive back animation shows on About.
+- [ ] A tablet or a foldable (if one is at hand): the panel beside the video, its hide button; fullscreen in place;
+      half-folded, the video above the fold.
+- [ ] Lobby at the phone's smallest font and at the largest: nothing overlaps; ⋮ → Check for updates and About.
+
 ## 8. Profiles, leave and uninstall
 
 - [ ] Lobby, your name, Switch…: make a second profile; Kino restarts in it, shows its name, and is a different viewer

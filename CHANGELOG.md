@@ -3,6 +3,47 @@
 All notable changes to Kino for Android. Versions follow [Semantic Versioning](https://semver.org); releases are
 tagged `v<version>`, and each `## <version>` section becomes that release's notes.
 
+## 0.6.0 — 2026-12-14
+
+A new look and layout for every part of Kino on Android, made for phones and tablets, and Kino as a video player: open
+a video with Kino from any app and it plays; make it a screen when you want company. Tested in CI (unit and screenshot
+tests at six screen sizes, device tests on an emulator), not yet on a phone by hand.
+
+- **Kino is a video player now:** in a file manager, a browser's downloads or any app's "Open with", Kino is offered for
+  video and audio files and video links. The file plays at once, on its own: where you left it last time, with your
+  picture and sound settings, and with a subtitle file of the same name when it came with it. If Kino is already open it
+  takes the file: alone or in the lobby it plays instead of what was playing; in a screen it is offered as when you add a
+  file, and if it can't play for everyone you get **Play alone instead**. Kino never makes itself the default player; your
+  phone asks you.
+- **Make it a screen:** while something plays on its own, **Make it a screen** (under the video on a phone held upright,
+  in the ⋮ menu or the top bar otherwise) opens Create a screen. The new screen starts with that video at the point
+  you're at, playing or paused as it was, and the picture carries on without reloading. Invite people from there. A
+  YouTube link opened with Kino offers Make it a screen straight away (YouTube plays only in a screen on Android).
+- **Picture, Audio and Subtitles work when you watch alone** too: zoom, aspect, audio tracks, volume and boost, subtitle
+  tracks, your own subtitle file and its timing and look.
+- **The player is laid out for the screen it is on:**
+  - phone upright: the video at the top in its own shape, the controls under it, then the Viewers, Playlist and Chat tabs
+    with their counts and unread badge;
+  - phone on its side: the video fills the screen with the slim controls from 0.5.0; Viewers, Playlist and Chat open
+    beside the video, never over it;
+  - tablet or unfolded foldable held wide: the video with Viewers, Playlist and Chat in a panel beside it (it can be
+    hidden from the top bar), and fullscreen without turning the device;
+  - a foldable half-folded like a laptop: the video above the fold, the controls and tabs below it.
+  The video is never restarted or blanked when you turn the phone, fold it or open a panel.
+- **Sheets that fit:** Picture, Audio, Subtitles, Chapters and the viewer and playlist menus slide up from the bottom on a
+  phone held upright, and open from the side elsewhere, so you can still see the video while you change it. Screen
+  settings, Roles and Permissions are full pages on a phone and side panels on bigger screens. Create a screen, Join with
+  a password, your name, Play a link, Add a link and Invite sit above the keyboard on a phone and are dialogs elsewhere.
+  Everything scrolls and nothing is taller than the screen.
+- **A clearer lobby:** one "Watch together, in sync" card with Create a screen, the code box and Join, and Watch alone;
+  then the screens with search and filters that scroll sideways. On a phone on its side, a tablet or a foldable, the card
+  sits beside the list. Check for updates and About are in the ⋮ menu; About is a page of its own. Create a screen
+  starts from the last screen's name and Public or Private, and tells you why Create is off until it can go.
+- **Invite:** the code is big, with Copy code; the link has Copy link; Share… opens Android's share sheet.
+- **Android's Back and gestures:** Back closes a sheet, then the side panel, then leaves fullscreen, then (alone) shows
+  the lobby or (in a screen) asks before leaving, as before. Predictive back is on.
+- Kino's colours (not your wallpaper's), no gradients, light and dark following your phone, buttons at least 48 dp.
+
 ## 0.5.0 — 2026-12-14
 
 YouTube in Kino's own player, tracks chosen for everyone, much smaller fullscreen controls, and the changes Kino for

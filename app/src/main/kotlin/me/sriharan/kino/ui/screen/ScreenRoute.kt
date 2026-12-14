@@ -400,11 +400,13 @@ fun PlayerRoute(controller: ScreenController, lobby: me.sriharan.kino.ui.lobby.L
     // player carries on as the screen's.
     var making by rememberSaveable { mutableStateOf(false) }
     val lobbyState by lobby.state.collectAsStateWithLifecycle()
-    val s = session
+    // Read through to the controller too: Make it a screen clears what plays alone and starts the session in one step,
+    // and two collected flows can land in different frames; the player must never drop out between them.
+    val s = session ?: controller.session.value
     val pair = if (s != null) {
         screenState(controller, s, fullscreen, toggleFullscreen)
     } else {
-        val alone = solo ?: return
+        val alone = solo ?: controller.solo.value ?: return
         aloneState(controller, alone, fullscreen, toggleFullscreen, openFile, makeScreen = { lobby.dismissMessage(); making = true })
     }
     LaunchedEffect(s) { if (s != null) making = false }
