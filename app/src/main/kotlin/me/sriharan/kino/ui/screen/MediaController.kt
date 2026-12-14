@@ -54,6 +54,11 @@ import java.io.File
  * Subtitles, audio track, picture and sound for the screen this device is in (wiki Reference-Subtitles-View-and-Storage
  * §1–§6). Everything here stays on the device except a subtitle file the viewer chooses to share. The subtitle choice
  * per item, and this viewer's own files, are kept in memory for the screen and forgotten when it is left.
+ *
+ * Alone (docs §13.9, wiki Reference-Playlist-and-Media §15.3) the same options apply to what plays alone: ScreenController
+ * gives it an [attachAlone] item ([ALONE_ID], a file's name and length or a link, so its picture settings are kept under
+ * the same key as the resume position); sharing and tracks for everyone stay screen-only. When it becomes a screen's
+ * first item ([handOverAlone]) its subtitle choice goes with it.
  */
 class MediaController(
     private val context: Context,
@@ -114,6 +119,15 @@ class MediaController(
     private val session = MutableStateFlow<ScreenSession?>(null)
     private var watching: Job? = null
 
+    /** What plays alone, outside a screen ([attachAlone]); null in a screen or when nothing plays alone. */
+    private val alone = MutableStateFlow<Item?>(null)
+
+    /** The subtitle choice (and own file) of what played alone, for the screen item it becomes ([handOverAlone]). */
+    private var carried: Pair<SubChoice?, SubChoice.Own?>? = null
+
+    /** The item the options apply to: the screen's current item, or what plays alone. */
+    private fun currentItem(): Item? = session.value.let { s -> if (s != null) s.currentItem.value else alone.value }
+
     private val cacheRoot get() = File(context.cacheDir, "subs")
 
     init {
@@ -123,8 +137,8 @@ class MediaController(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val bits = session.flatMapLatest { s ->
-        if (s == null) flowOf(SessionBits()) else combine(s.subs, s.currentItem, s.self, s.features) { subs, item, self, f -> SessionBits(subs, item, self, true, f) }
+    private val bits = combine(session, alone) { s, a -> s to a }.flatMapLatest { (s, a) ->
+        if (s == null) flowOf(SessionBits(item = a)) else combine(s.subs, s.currentItem, s.self, s.features) { subs, item, self, f -> SessionBits(subs, item, self, true, f) }
     }
 
     /** The Chapters list's pictures (C-12.16). */
@@ -180,14 +194,48 @@ class MediaController(
             askBoost = l.askBoostTo != null,
             volumeIndicator = l.indicator,
             showRemaining = p.showRemaining,
-            canSeek = b.self?.can(Permissions.PLAYBACK_SEEK) == true,
-            tracksForEveryone = tracksUi(item, loaded != null, subTracks, b, l),
+            // Alone, nothing stops a seek.
+            canSeek = if (b.inScreen) b.self?.can(Permissions.PLAYBACK_SEEK) == true else item != null,
+            tracksForEveryone = if (b.inScreen) tracksUi(item, loaded != null, subTracks, b, l) else TracksUiState(),
             youTubeNative = item?.isYouTube == true && l.ytNative,
             youTubeQuality = l.ytQuality.takeIf { item?.isYouTube == true && l.ytNative },
         )
     }
 
     // ---- The screen's life (ScreenController calls these) ---------------------------------------
+
+    // ---- Alone (docs §13.9; ScreenController calls these) ---------------------------------------
+
+    /**
+     * What plays alone is loaded ([item]: [ALONE_ID], kind `local` with the file's name and length, or `url` with the
+     * link): its picture settings, the subtitle look and its choice apply, as for a screen's item. Another file or link
+     * starts with no subtitle choice; null (closed, or handed to a screen) forgets it.
+     */
+    fun attachAlone(item: Item?) {
+        val before = alone.value
+        if (item == null || before == null || PlayerPrefs.mediaKey(before) != PlayerPrefs.mediaKey(item)) {
+            local.update { it.copy(choices = it.choices - ALONE_ID, own = it.own - ALONE_ID, status = null) }
+            if (item != null) carried = null
+        }
+        alone.value = item
+        if (item == null) {
+            if (session.value == null) local.update { it.copy(loaded = null) }
+            setBeside(null)
+            return
+        }
+        if (session.value == null) onFileLoaded(item)
+    }
+
+    /**
+     * What plays alone becomes a screen's first item (Make it a screen): it is no longer alone, and its subtitle choice
+     * (an embedded track, or a file of one's own, still shown in libmpv) goes to the item it becomes, the next one loaded.
+     */
+    fun handOverAlone() {
+        val l = local.value
+        carried = (l.choices[ALONE_ID] to l.own[ALONE_ID]).takeIf { it.first != null || it.second != null }
+        alone.value = null
+        local.update { it.copy(choices = it.choices - ALONE_ID, own = it.own - ALONE_ID) }
+    }
 
     fun attach(s: ScreenSession) {
         session.value = s
@@ -222,6 +270,7 @@ class MediaController(
         watching?.cancel()
         watching = null
         session.value = null
+        carried = null
         local.update { Local(muted = it.muted) } // the choices and own files are per screen
         everyone.clear()
         tracksLoad = null
@@ -230,6 +279,16 @@ class MediaController(
 
     /** A file finished loading for [item]: its picture settings, the subtitle look and timing, and its choice again. */
     fun onFileLoaded(item: Item) {
+        // What played alone, now this screen item: its subtitle choice comes with it (shown again without a duplicate).
+        carried?.takeIf { session.value != null && item.id != ALONE_ID }?.let { (choice, own) ->
+            carried = null
+            local.update { l ->
+                l.copy(
+                    choices = if (choice != null) l.choices + (item.id to choice) else l.choices,
+                    own = if (own != null) l.own + (item.id to own) else l.own,
+                )
+            }
+        }
         local.update { it.copy(loaded = item) }
         player.applyView(prefs.value.value.viewFor(PlayerPrefs.mediaKey(item)))
         player.setMuted(local.value.muted)
@@ -259,7 +318,7 @@ class MediaController(
     }
 
     private fun applyTracks(item: Item, load: Boolean) {
-        if (local.value.loaded?.id != item.id) return
+        if (session.value == null || local.value.loaded?.id != item.id) return // screen-only
         if (load) player.refreshTracks() // the new file's tracks, before libmpv's change events arrive
         val holder = holder()
         for (part in TrackPart.entries) {
@@ -345,15 +404,17 @@ class MediaController(
     fun chooseSubtitle(choice: SubChoice) {
         // "Next to the video": read like Load a file…, so it becomes "Your file" (and is shared if the box is ticked).
         if (choice is SubChoice.Beside) return loadSubtitle(Uri.parse(choice.ref))
-        val item = session.value?.currentItem?.value ?: return
-        val d = described(TrackPart.Subtitle)
-        val asTrack: TrackChoice? = when (choice) {
-            SubChoice.Off -> TrackChoice.Off
-            is SubChoice.Embedded -> d.firstOrNull { it.first.id == choice.trackId }?.let { TrackChoice.Track(it.second) }
-            else -> null
+        val item = currentItem() ?: return
+        if (session.value != null) {
+            val d = described(TrackPart.Subtitle)
+            val asTrack: TrackChoice? = when (choice) {
+                SubChoice.Off -> TrackChoice.Off
+                is SubChoice.Embedded -> d.firstOrNull { it.first.id == choice.trackId }?.let { TrackChoice.Track(it.second) }
+                else -> null
+            }
+            if (!allowedHere(TrackPart.Subtitle, item, asTrack)) return // locked for everyone (the sheet greys it out)
+            everyone.picked(item.id, TrackPart.Subtitle, asTrack, TrackRule.of(item.tracks?.subtitle))
         }
-        if (!allowedHere(TrackPart.Subtitle, item, asTrack)) return // locked for everyone (the sheet greys it out)
-        everyone.picked(item.id, TrackPart.Subtitle, asTrack, TrackRule.of(item.tracks?.subtitle))
         local.update { it.copy(choices = it.choices + (item.id to choice), status = null) }
         applyChoice(choice)
     }
@@ -363,10 +424,9 @@ class MediaController(
     /** Load a file…: shown at once as "Your file", and shared too when the box is ticked (§1.3). */
     fun loadSubtitle(uri: Uri) {
         val s = session.value
-        val item = s?.currentItem?.value
-        if (s == null || item == null) return status("Open a video first.")
-        // A subtitle lock for everyone rules out the viewer's own files (docs §13.8, 3).
-        TracksForEveryone.view(TrackPart.Subtitle, TrackRule.of(item.tracks?.subtitle), described(TrackPart.Subtitle).map { it.second }, holder())
+        val item = currentItem() ?: return status("Open a video first.")
+        // A subtitle lock for everyone rules out the viewer's own files (docs §13.8, 3). Alone there is none.
+        if (s != null) TracksForEveryone.view(TrackPart.Subtitle, TrackRule.of(item.tracks?.subtitle), described(TrackPart.Subtitle).map { it.second }, holder())
             .lockedBy?.let { return status("Locked by $it.") }
         scope.launch {
             val name = withContext(Dispatchers.IO) { MediaProbe.displayName(context, uri) }?.replace(Regex("[/\\\\]"), "_") ?: "subtitles.srt"
@@ -386,7 +446,7 @@ class MediaController(
             val own = SubChoice.Own(name, File(cacheRoot, "own/${item.id}/$name").path)
             local.update { it.copy(own = it.own + (item.id to own), choices = it.choices + (item.id to own), status = null) }
             applyChoice(own)
-            if (local.value.share && s.can(Permissions.SUBTITLES_SHARE)) {
+            if (s != null && local.value.share && s.can(Permissions.SUBTITLES_SHARE)) {
                 status("Sharing…")
                 try {
                     s.shareSubtitle(item.id, name, bytes)
@@ -423,14 +483,13 @@ class MediaController(
     }
 
     private fun currentOffsetKey(): String? {
-        val s = session.value ?: return null
-        val loaded = local.value.loaded?.takeIf { it.id == s.currentItem.value?.id } ?: return null
+        val loaded = local.value.loaded?.takeIf { it.id == currentItem()?.id } ?: return null
         val choice = SubtitleChoices.shown(local.value.choices[loaded.id], player.tracks("sub"))
-        return SubtitleChoices.offsetKey(choice, s.subs.value, PlayerPrefs.mediaKey(loaded))
+        return SubtitleChoices.offsetKey(choice, session.value?.subs?.value.orEmpty(), PlayerPrefs.mediaKey(loaded))
     }
 
     private fun applyStyle() {
-        val loaded = local.value.loaded?.takeIf { it.id == session.value?.currentItem?.value?.id }
+        val loaded = local.value.loaded?.takeIf { it.id == currentItem()?.id }
         val picture = loaded != null && isPicture(SubtitleChoices.shown(local.value.choices[loaded.id], player.tracks("sub")), player.tracksFlow.value)
         player.applySubtitleStyle(prefs.value.value.subtitles, prefs.value.value.subtitleOffset(currentOffsetKey()), picture)
     }
@@ -443,9 +502,9 @@ class MediaController(
 
     /** Shows [choice] if the item's file is loaded (otherwise it applies once it is). */
     private fun applyChoice(choice: SubChoice) {
-        val s = session.value ?: return
+        val s = session.value
         val loaded = local.value.loaded ?: return
-        if (loaded.id != s.currentItem.value?.id) return
+        if (loaded.id != currentItem()?.id) return
         scope.launch {
             try {
                 when (choice) {
@@ -453,7 +512,7 @@ class MediaController(
                     is SubChoice.Embedded -> player.selectSubtitle(choice.trackId)
                     is SubChoice.Own -> player.showSubtitleFile(choice.path)
                     is SubChoice.Beside -> Unit // never kept as a choice: chosen, it is loaded as Own
-                    is SubChoice.Shared -> sharedFile(s, choice.id)?.let { player.showSubtitleFile(it.path) }
+                    is SubChoice.Shared -> s?.let { sharedFile(it, choice.id) }?.let { player.showSubtitleFile(it.path) }
                 }
             } catch (e: Exception) {
                 status("Couldn't load the subtitles: ${friendlyError(e)}")
@@ -505,7 +564,7 @@ class MediaController(
 
     /** The Chapters list opened: its pictures are taken now (once per file) from [source], the item's file or link. */
     fun chapterPictures(source: Uri) {
-        val loaded = local.value.loaded?.takeIf { it.id == session.value?.currentItem?.value?.id } ?: return
+        val loaded = local.value.loaded?.takeIf { it.id == currentItem()?.id } ?: return
         val rows = me.sriharan.kino.core.media.Chapters.rows(player.chaptersFlow.value)
         thumbs.ensure(PlayerPrefs.mediaKey(loaded), source, rows, player.mediaDuration)
     }
@@ -517,7 +576,7 @@ class MediaController(
 
     private fun viewKey(): String? {
         val loaded = local.value.loaded ?: return null
-        return if (loaded.id == session.value?.currentItem?.value?.id) PlayerPrefs.mediaKey(loaded) else null
+        return if (loaded.id == currentItem()?.id) PlayerPrefs.mediaKey(loaded) else null
     }
 
     fun setView(v: ViewSettings) {
@@ -596,8 +655,11 @@ class MediaController(
         }
     }
 
-    private companion object {
+    companion object {
+        /** The item id of what plays alone ([attachAlone]); a screen's item ids never look like it. */
+        const val ALONE_ID = "alone"
+
         /** The boost was allowed since Kino started (the process): asked again after a restart. */
-        @Volatile var boostThisRun = false
+        @Volatile private var boostThisRun = false
     }
 }
