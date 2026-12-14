@@ -43,6 +43,11 @@ tests at six screen sizes, device tests on an emulator), not yet on a phone by h
 - **Android's Back and gestures:** Back closes a sheet, then the side panel, then leaves fullscreen, then (alone) shows
   the lobby or (in a screen) asks before leaving, as before. Predictive back is on.
 - Kino's colours (not your wallpaper's), no gradients, light and dark following your phone, buttons at least 48 dp.
+- **Fixed:** reading an invite link (pasting one in the code box, or a link handed to Kino by another app) could close Kino
+  on Android: the pattern that reads invite links used a feature Android's regular expressions don't have. Found by the
+  new device tests.
+- **Fixed:** a video opened before the player was on screen could fail with "no picture or sound"; the picture now
+  joins as soon as the player appears, and if the picture can't be shown Kino says that rather than blaming the file.
 
 ## 0.5.0 — 2026-12-14
 
