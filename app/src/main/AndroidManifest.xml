@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The media notification keeps Kino playing in a screen while it is in the background. -->
@@ -9,6 +10,7 @@
          to allow it once ("Install unknown apps") and to confirm each update. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- enableOnBackInvokedCallback: predictive Back (Android 13+); Kino handles Back with Compose's BackHandler. -->
     <application
         android:name=".KinoApplication"
         android:allowBackup="false"
@@ -17,7 +19,9 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.Kino">
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Theme.Kino"
+        tools:targetApi="33">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -37,16 +41,355 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kino" android:host="join" />
             </intent-filter>
-            <!-- Open with Kino and Share to Kino (C-13.6, wiki Reference-Playlist-and-Media §7.3): video and audio files, one
-                 or several, and shared text (a link or an invite). Kino is one task (singleTask above), so what is
-                 shared while it runs reaches the screen it is in. -->
+            <!-- Open with Kino (C-13.6, docs §13.9, wiki Reference-Playlist-and-Media §7.3): Kino is a video and audio player
+                 to Android. A file opened with it plays alone at once; Kino is one task (singleTask above), so what is
+                 opened or shared while it runs reaches the running Kino (MainActivity.onNewIntent). Android asks the
+                 user which app opens a file; Kino never makes itself the default. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
+                <data android:scheme="file" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+            <!-- Files sent with no type (a file: address) or a generic one (older Androids don't know .mkv and say
+                 application/octet-stream): by the 25 media extensions (wiki Reference-Playlist-and-Media §12.1).
+                 pathPattern's ".*" doesn't backtrack, so names with more dots need the longer patterns; pathSuffix
+                 (Android 12+) matches any name. Content addresses that hide the name (content://media/…/12) are always
+                 typed, so the filter above takes them. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.mkv" />
+                <data android:pathPattern=".*\\..*\\.mkv" />
+                <data android:pathPattern=".*\\..*\\..*\\.mkv" />
+                <data android:pathPattern=".*\\.MKV" />
+                <data android:pathSuffix=".mkv" tools:targetApi="31" />
+                <data android:pathSuffix=".MKV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mp4" />
+                <data android:pathPattern=".*\\..*\\.mp4" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp4" />
+                <data android:pathPattern=".*\\.MP4" />
+                <data android:pathSuffix=".mp4" tools:targetApi="31" />
+                <data android:pathSuffix=".MP4" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.m4v" />
+                <data android:pathPattern=".*\\..*\\.m4v" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4v" />
+                <data android:pathPattern=".*\\.M4V" />
+                <data android:pathSuffix=".m4v" tools:targetApi="31" />
+                <data android:pathSuffix=".M4V" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.avi" />
+                <data android:pathPattern=".*\\..*\\.avi" />
+                <data android:pathPattern=".*\\..*\\..*\\.avi" />
+                <data android:pathPattern=".*\\.AVI" />
+                <data android:pathSuffix=".avi" tools:targetApi="31" />
+                <data android:pathSuffix=".AVI" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mov" />
+                <data android:pathPattern=".*\\..*\\.mov" />
+                <data android:pathPattern=".*\\..*\\..*\\.mov" />
+                <data android:pathPattern=".*\\.MOV" />
+                <data android:pathSuffix=".mov" tools:targetApi="31" />
+                <data android:pathSuffix=".MOV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.webm" />
+                <data android:pathPattern=".*\\..*\\.webm" />
+                <data android:pathPattern=".*\\..*\\..*\\.webm" />
+                <data android:pathPattern=".*\\.WEBM" />
+                <data android:pathSuffix=".webm" tools:targetApi="31" />
+                <data android:pathSuffix=".WEBM" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.wmv" />
+                <data android:pathPattern=".*\\..*\\.wmv" />
+                <data android:pathPattern=".*\\..*\\..*\\.wmv" />
+                <data android:pathPattern=".*\\.WMV" />
+                <data android:pathSuffix=".wmv" tools:targetApi="31" />
+                <data android:pathSuffix=".WMV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.flv" />
+                <data android:pathPattern=".*\\..*\\.flv" />
+                <data android:pathPattern=".*\\..*\\..*\\.flv" />
+                <data android:pathPattern=".*\\.FLV" />
+                <data android:pathSuffix=".flv" tools:targetApi="31" />
+                <data android:pathSuffix=".FLV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.ts" />
+                <data android:pathPattern=".*\\..*\\.ts" />
+                <data android:pathPattern=".*\\..*\\..*\\.ts" />
+                <data android:pathPattern=".*\\.TS" />
+                <data android:pathSuffix=".ts" tools:targetApi="31" />
+                <data android:pathSuffix=".TS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.m2ts" />
+                <data android:pathPattern=".*\\..*\\.m2ts" />
+                <data android:pathPattern=".*\\..*\\..*\\.m2ts" />
+                <data android:pathPattern=".*\\.M2TS" />
+                <data android:pathSuffix=".m2ts" tools:targetApi="31" />
+                <data android:pathSuffix=".M2TS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mts" />
+                <data android:pathPattern=".*\\..*\\.mts" />
+                <data android:pathPattern=".*\\..*\\..*\\.mts" />
+                <data android:pathPattern=".*\\.MTS" />
+                <data android:pathSuffix=".mts" tools:targetApi="31" />
+                <data android:pathSuffix=".MTS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mpg" />
+                <data android:pathPattern=".*\\..*\\.mpg" />
+                <data android:pathPattern=".*\\..*\\..*\\.mpg" />
+                <data android:pathPattern=".*\\.MPG" />
+                <data android:pathSuffix=".mpg" tools:targetApi="31" />
+                <data android:pathSuffix=".MPG" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mpeg" />
+                <data android:pathPattern=".*\\..*\\.mpeg" />
+                <data android:pathPattern=".*\\..*\\..*\\.mpeg" />
+                <data android:pathPattern=".*\\.MPEG" />
+                <data android:pathSuffix=".mpeg" tools:targetApi="31" />
+                <data android:pathSuffix=".MPEG" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.ogv" />
+                <data android:pathPattern=".*\\..*\\.ogv" />
+                <data android:pathPattern=".*\\..*\\..*\\.ogv" />
+                <data android:pathPattern=".*\\.OGV" />
+                <data android:pathSuffix=".ogv" tools:targetApi="31" />
+                <data android:pathSuffix=".OGV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.3gp" />
+                <data android:pathPattern=".*\\..*\\.3gp" />
+                <data android:pathPattern=".*\\..*\\..*\\.3gp" />
+                <data android:pathPattern=".*\\.3GP" />
+                <data android:pathSuffix=".3gp" tools:targetApi="31" />
+                <data android:pathSuffix=".3GP" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.vob" />
+                <data android:pathPattern=".*\\..*\\.vob" />
+                <data android:pathPattern=".*\\..*\\..*\\.vob" />
+                <data android:pathPattern=".*\\.VOB" />
+                <data android:pathSuffix=".vob" tools:targetApi="31" />
+                <data android:pathSuffix=".VOB" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.divx" />
+                <data android:pathPattern=".*\\..*\\.divx" />
+                <data android:pathPattern=".*\\..*\\..*\\.divx" />
+                <data android:pathPattern=".*\\.DIVX" />
+                <data android:pathSuffix=".divx" tools:targetApi="31" />
+                <data android:pathSuffix=".DIVX" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.rmvb" />
+                <data android:pathPattern=".*\\..*\\.rmvb" />
+                <data android:pathPattern=".*\\..*\\..*\\.rmvb" />
+                <data android:pathPattern=".*\\.RMVB" />
+                <data android:pathSuffix=".rmvb" tools:targetApi="31" />
+                <data android:pathSuffix=".RMVB" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\.MP3" />
+                <data android:pathSuffix=".mp3" tools:targetApi="31" />
+                <data android:pathSuffix=".MP3" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.flac" />
+                <data android:pathPattern=".*\\..*\\.flac" />
+                <data android:pathPattern=".*\\..*\\..*\\.flac" />
+                <data android:pathPattern=".*\\.FLAC" />
+                <data android:pathSuffix=".flac" tools:targetApi="31" />
+                <data android:pathSuffix=".FLAC" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\.M4A" />
+                <data android:pathSuffix=".m4a" tools:targetApi="31" />
+                <data android:pathSuffix=".M4A" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.aac" />
+                <data android:pathPattern=".*\\..*\\.aac" />
+                <data android:pathPattern=".*\\..*\\..*\\.aac" />
+                <data android:pathPattern=".*\\.AAC" />
+                <data android:pathSuffix=".aac" tools:targetApi="31" />
+                <data android:pathSuffix=".AAC" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\.OGG" />
+                <data android:pathSuffix=".ogg" tools:targetApi="31" />
+                <data android:pathSuffix=".OGG" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.opus" />
+                <data android:pathPattern=".*\\..*\\.opus" />
+                <data android:pathPattern=".*\\..*\\..*\\.opus" />
+                <data android:pathPattern=".*\\.OPUS" />
+                <data android:pathSuffix=".opus" tools:targetApi="31" />
+                <data android:pathSuffix=".OPUS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.wav" />
+                <data android:pathPattern=".*\\..*\\.wav" />
+                <data android:pathPattern=".*\\..*\\..*\\.wav" />
+                <data android:pathPattern=".*\\.WAV" />
+                <data android:pathSuffix=".wav" tools:targetApi="31" />
+                <data android:pathSuffix=".WAV" tools:targetApi="31" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.mkv" />
+                <data android:pathPattern=".*\\..*\\.mkv" />
+                <data android:pathPattern=".*\\..*\\..*\\.mkv" />
+                <data android:pathPattern=".*\\.MKV" />
+                <data android:pathSuffix=".mkv" tools:targetApi="31" />
+                <data android:pathSuffix=".MKV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mp4" />
+                <data android:pathPattern=".*\\..*\\.mp4" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp4" />
+                <data android:pathPattern=".*\\.MP4" />
+                <data android:pathSuffix=".mp4" tools:targetApi="31" />
+                <data android:pathSuffix=".MP4" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.m4v" />
+                <data android:pathPattern=".*\\..*\\.m4v" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4v" />
+                <data android:pathPattern=".*\\.M4V" />
+                <data android:pathSuffix=".m4v" tools:targetApi="31" />
+                <data android:pathSuffix=".M4V" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.avi" />
+                <data android:pathPattern=".*\\..*\\.avi" />
+                <data android:pathPattern=".*\\..*\\..*\\.avi" />
+                <data android:pathPattern=".*\\.AVI" />
+                <data android:pathSuffix=".avi" tools:targetApi="31" />
+                <data android:pathSuffix=".AVI" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mov" />
+                <data android:pathPattern=".*\\..*\\.mov" />
+                <data android:pathPattern=".*\\..*\\..*\\.mov" />
+                <data android:pathPattern=".*\\.MOV" />
+                <data android:pathSuffix=".mov" tools:targetApi="31" />
+                <data android:pathSuffix=".MOV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.webm" />
+                <data android:pathPattern=".*\\..*\\.webm" />
+                <data android:pathPattern=".*\\..*\\..*\\.webm" />
+                <data android:pathPattern=".*\\.WEBM" />
+                <data android:pathSuffix=".webm" tools:targetApi="31" />
+                <data android:pathSuffix=".WEBM" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.wmv" />
+                <data android:pathPattern=".*\\..*\\.wmv" />
+                <data android:pathPattern=".*\\..*\\..*\\.wmv" />
+                <data android:pathPattern=".*\\.WMV" />
+                <data android:pathSuffix=".wmv" tools:targetApi="31" />
+                <data android:pathSuffix=".WMV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.flv" />
+                <data android:pathPattern=".*\\..*\\.flv" />
+                <data android:pathPattern=".*\\..*\\..*\\.flv" />
+                <data android:pathPattern=".*\\.FLV" />
+                <data android:pathSuffix=".flv" tools:targetApi="31" />
+                <data android:pathSuffix=".FLV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.ts" />
+                <data android:pathPattern=".*\\..*\\.ts" />
+                <data android:pathPattern=".*\\..*\\..*\\.ts" />
+                <data android:pathPattern=".*\\.TS" />
+                <data android:pathSuffix=".ts" tools:targetApi="31" />
+                <data android:pathSuffix=".TS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.m2ts" />
+                <data android:pathPattern=".*\\..*\\.m2ts" />
+                <data android:pathPattern=".*\\..*\\..*\\.m2ts" />
+                <data android:pathPattern=".*\\.M2TS" />
+                <data android:pathSuffix=".m2ts" tools:targetApi="31" />
+                <data android:pathSuffix=".M2TS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mts" />
+                <data android:pathPattern=".*\\..*\\.mts" />
+                <data android:pathPattern=".*\\..*\\..*\\.mts" />
+                <data android:pathPattern=".*\\.MTS" />
+                <data android:pathSuffix=".mts" tools:targetApi="31" />
+                <data android:pathSuffix=".MTS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mpg" />
+                <data android:pathPattern=".*\\..*\\.mpg" />
+                <data android:pathPattern=".*\\..*\\..*\\.mpg" />
+                <data android:pathPattern=".*\\.MPG" />
+                <data android:pathSuffix=".mpg" tools:targetApi="31" />
+                <data android:pathSuffix=".MPG" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mpeg" />
+                <data android:pathPattern=".*\\..*\\.mpeg" />
+                <data android:pathPattern=".*\\..*\\..*\\.mpeg" />
+                <data android:pathPattern=".*\\.MPEG" />
+                <data android:pathSuffix=".mpeg" tools:targetApi="31" />
+                <data android:pathSuffix=".MPEG" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.ogv" />
+                <data android:pathPattern=".*\\..*\\.ogv" />
+                <data android:pathPattern=".*\\..*\\..*\\.ogv" />
+                <data android:pathPattern=".*\\.OGV" />
+                <data android:pathSuffix=".ogv" tools:targetApi="31" />
+                <data android:pathSuffix=".OGV" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.3gp" />
+                <data android:pathPattern=".*\\..*\\.3gp" />
+                <data android:pathPattern=".*\\..*\\..*\\.3gp" />
+                <data android:pathPattern=".*\\.3GP" />
+                <data android:pathSuffix=".3gp" tools:targetApi="31" />
+                <data android:pathSuffix=".3GP" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.vob" />
+                <data android:pathPattern=".*\\..*\\.vob" />
+                <data android:pathPattern=".*\\..*\\..*\\.vob" />
+                <data android:pathPattern=".*\\.VOB" />
+                <data android:pathSuffix=".vob" tools:targetApi="31" />
+                <data android:pathSuffix=".VOB" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.divx" />
+                <data android:pathPattern=".*\\..*\\.divx" />
+                <data android:pathPattern=".*\\..*\\..*\\.divx" />
+                <data android:pathPattern=".*\\.DIVX" />
+                <data android:pathSuffix=".divx" tools:targetApi="31" />
+                <data android:pathSuffix=".DIVX" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.rmvb" />
+                <data android:pathPattern=".*\\..*\\.rmvb" />
+                <data android:pathPattern=".*\\..*\\..*\\.rmvb" />
+                <data android:pathPattern=".*\\.RMVB" />
+                <data android:pathSuffix=".rmvb" tools:targetApi="31" />
+                <data android:pathSuffix=".RMVB" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\.MP3" />
+                <data android:pathSuffix=".mp3" tools:targetApi="31" />
+                <data android:pathSuffix=".MP3" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.flac" />
+                <data android:pathPattern=".*\\..*\\.flac" />
+                <data android:pathPattern=".*\\..*\\..*\\.flac" />
+                <data android:pathPattern=".*\\.FLAC" />
+                <data android:pathSuffix=".flac" tools:targetApi="31" />
+                <data android:pathSuffix=".FLAC" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\.M4A" />
+                <data android:pathSuffix=".m4a" tools:targetApi="31" />
+                <data android:pathSuffix=".M4A" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.aac" />
+                <data android:pathPattern=".*\\..*\\.aac" />
+                <data android:pathPattern=".*\\..*\\..*\\.aac" />
+                <data android:pathPattern=".*\\.AAC" />
+                <data android:pathSuffix=".aac" tools:targetApi="31" />
+                <data android:pathSuffix=".AAC" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\.OGG" />
+                <data android:pathSuffix=".ogg" tools:targetApi="31" />
+                <data android:pathSuffix=".OGG" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.opus" />
+                <data android:pathPattern=".*\\..*\\.opus" />
+                <data android:pathPattern=".*\\..*\\..*\\.opus" />
+                <data android:pathPattern=".*\\.OPUS" />
+                <data android:pathSuffix=".opus" tools:targetApi="31" />
+                <data android:pathSuffix=".OPUS" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.wav" />
+                <data android:pathPattern=".*\\..*\\.wav" />
+                <data android:pathPattern=".*\\..*\\..*\\.wav" />
+                <data android:pathPattern=".*\\.WAV" />
+                <data android:pathSuffix=".wav" tools:targetApi="31" />
+                <data android:pathSuffix=".WAV" tools:targetApi="31" />
+            </intent-filter>
+            <!-- Media links (docs §13.9): an http(s) address with a video or audio type (a browser's download, a link an
+                 app opens with a player). Played alone outside a screen, added in one; YouTube waits for Make it a
+                 screen. Plain web pages are never claimed. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <!-- Share to Kino (C-13.6): one video or audio file, or text (a link or an invite); several files. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
