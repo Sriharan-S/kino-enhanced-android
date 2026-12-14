@@ -414,7 +414,7 @@ private fun PlayerBody(
             when {
                 alone -> if (mode == PlayerMode.Stacked || mode == PlayerMode.Tabletop) AloneCard(state, actions)
                 immersive -> chrome.panel?.let { p -> SidePanel(state, actions, p) { chrome.panel = null } }
-                else -> PanelArea(state, actions, chrome, mode, openChat)
+                else -> PanelArea(state, actions, chrome, mode, openChat, showTabs = !typing)
             }
         },
     )
@@ -623,11 +623,11 @@ private fun Extras(state: ScreenUiState, actions: ScreenActions) {
  * with their badges, then the open one; the navigation bar and the keyboard below.
  */
 @Composable
-private fun PanelArea(state: ScreenUiState, actions: ScreenActions, chrome: PlayerChrome, mode: PlayerMode, openChat: () -> Unit) {
+private fun PanelArea(state: ScreenUiState, actions: ScreenActions, chrome: PlayerChrome, mode: PlayerMode, openChat: () -> Unit, showTabs: Boolean = true) {
     val pane = mode == PlayerMode.Supporting
     Surface(Modifier.fillMaxSize(), color = if (pane) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface) {
         Column(Modifier.windowInsetsPadding(if (pane) BottomInsets.union(WindowInsets.statusBars.only(WindowInsetsSides.Top)) else BottomInsets)) {
-            PanelTabRow(state, chrome.tab) { t -> if (t == PanelTab.Chat) openChat() else chrome.tab = t }
+            if (showTabs) PanelTabRow(state, chrome.tab) { t -> if (t == PanelTab.Chat) openChat() else chrome.tab = t }
             Box(Modifier.weight(1f)) { PanelContent(state, actions, chrome.tab) }
         }
     }
