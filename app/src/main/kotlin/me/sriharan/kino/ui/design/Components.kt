@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -180,7 +181,7 @@ fun CountTab(selected: Boolean, onClick: () -> Unit, icon: ImageVector, label: S
     Tab(
         selected = selected,
         onClick = onClick,
-        modifier = Modifier.heightIn(min = Sizes.touch).semantics { contentDescription = name },
+        modifier = Modifier.heightIn(min = Sizes.touch).testTag("tab-$label").semantics { contentDescription = name },
         selectedContentColor = MaterialTheme.colorScheme.primary,
         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {

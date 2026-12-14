@@ -37,6 +37,11 @@ class MainActivity : ComponentActivity() {
     // Kino is one task (singleTask): a share or "Open with" while it runs arrives here, in the running screen.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    /** What another app handed the running Kino (also the device tests' way in, as Open with delivers it). */
+    fun receive(intent: Intent) {
         received.value = Received.from(intent)
     }
 }

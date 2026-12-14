@@ -64,13 +64,10 @@ class OpenWithDeviceTest {
         return file
     }
 
+    /** Open with delivers the intent to the running Kino (singleTask, onNewIntent); the test hands it over the same way. */
     private fun openWithKino(uri: Uri) {
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        // An explicit intent to the running Kino (singleTask): it arrives in onNewIntent, as Open with does.
-        ctx.startActivity(
-            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").setClass(ctx, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        )
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        compose.runOnUiThread { compose.activity.receive(intent) }
     }
 
     private fun waitUntil(what: String, ms: Long, done: () -> Boolean) {
@@ -79,7 +76,11 @@ class OpenWithDeviceTest {
             if (done()) return
             Thread.sleep(200)
         }
-        throw AssertionError("$what: not within $ms ms (player: ${controller().player.errorFlow.value})")
+        val c = controller()
+        val why = "solo=${c.solo.value} position=${c.player.positionFlow.value} paused=${c.player.pausedFlow.value} error=${c.player.errorFlow.value} " +
+            "session=${c.session.value?.currentItem?.value?.name} notices=${c.notices.value.joinToString { it.text }}"
+        android.util.Log.e("KinoDeviceTest", "$what: not within $ms ms; $why")
+        throw AssertionError("$what: not within $ms ms; $why")
     }
 
     /** Android lists Kino among the apps that open a video (the manifest's filters, §13.9 Registration). */

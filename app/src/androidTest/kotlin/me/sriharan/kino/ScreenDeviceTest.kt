@@ -146,11 +146,11 @@ class ScreenDeviceTest {
 
         // Their chat reaches the app's Chat tab.
         runBlocking { other.sendChat("Hello from the guest") }
-        step("open the Chat tab") { compose.onNode(hasContentDescription("Chat") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) }
+        step("open the Chat tab") { compose.onNodeWithTag("tab-Chat").performSemanticsAction(SemanticsActions.OnClick) }
         waitForText("Hello from the guest")
 
         // Add a link… from the Playlist tab: with nothing playing it plays at once, for both.
-        step("open the Playlist tab") { compose.onNode(hasContentDescription("Playlist", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) }
+        step("open the Playlist tab") { compose.onNodeWithTag("tab-Playlist").performSemanticsAction(SemanticsActions.OnClick) }
         // The empty video and the Playlist tab both offer it; either opens the same dialog.
         step("open Add a link") { compose.onAllNodesWithText("Add a link…").onFirst().performSemanticsAction(SemanticsActions.OnClick) }
         step("type the link") { compose.onNodeWithTag("addLinkText").performTextInput("http://10.0.2.2:8787/clip.mp4") }
