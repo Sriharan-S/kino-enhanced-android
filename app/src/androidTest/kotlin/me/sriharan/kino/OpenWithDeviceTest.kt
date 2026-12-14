@@ -57,9 +57,12 @@ class OpenWithDeviceTest {
         val file = File(ctx.cacheDir, "open-with/Big Buck Bunny.mp4")
         if (file.length() > 0) return file
         file.parentFile?.mkdirs()
-        OkHttpClient().newCall(Request.Builder().url(MP4).build()).execute().use { r ->
+        OkHttpClient().newCall(Request.Builder().url(MP4).header("User-Agent", "Mozilla/5.0 (Linux; Android 15) KinoDeviceTest").build()).execute().use { r ->
             check(r.isSuccessful) { "the test video didn't download: ${r.code}" }
-            file.writeBytes(r.body.bytes())
+            val bytes = r.body.bytes()
+            // An MP4 has "ftyp" at byte 4; anything else (a web page from the host) isn't the video.
+            check(bytes.size > 8 && String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp") { "the download isn't an MP4 (${r.header("Content-Type")}, ${bytes.size} bytes)" }
+            file.writeBytes(bytes)
         }
         return file
     }
@@ -79,7 +82,7 @@ class OpenWithDeviceTest {
         }
         val c = controller()
         val why = "solo=${c.solo.value} position=${c.player.positionFlow.value} paused=${c.player.pausedFlow.value} error=${c.player.errorFlow.value} " +
-            "session=${c.session.value?.currentItem?.value?.name} notices=${c.notices.value.joinToString { it.text }} log: " +
+            "controller=${System.identityHashCode(c)} session=${c.session.value?.currentItem?.value?.name} notices=${c.notices.value.joinToString { it.text }} log: " +
             runCatching { AppLog.runTail(25).joinToString(" / ") }.getOrDefault("?")
         android.util.Log.e("KinoDeviceTest", "$what: not within $ms ms; $why")
         throw AssertionError("$what: not within $ms ms; $why")
@@ -110,14 +113,15 @@ class OpenWithDeviceTest {
         assertEquals("Big Buck Bunny.mp4", c.solo.value?.title)
     }
 
-    /** Make it a screen: the screen starts with the file at its position, playing, and libmpv doesn't load it again. */
+    /** Make it a screen: the screen starts with what played alone at its position, playing, and libmpv doesn't load it again. */
     @Test
     fun makeItAScreenCarriesOnWithoutReloading() {
         val url = theatre ?: return // needs the local theatre (CI)
         compose.waitForIdle()
-        openWithKino(Uri.fromFile(clip()))
+        // A video link opened with Kino (a browser's link): it plays alone, then becomes the screen's first item.
+        openWithKino(Uri.parse(MP4))
         val c = controller()
-        waitUntil("it plays alone", 30_000) { (c.player.positionFlow.value ?: 0.0) > 1.0 }
+        waitUntil("the link plays alone", 30_000) { c.solo.value != null && (c.player.positionFlow.value ?: 0.0) > 1.0 }
         val loads = c.player.loadsFlow.value
         val before = c.player.positionFlow.value ?: 0.0
         runBlocking {
@@ -125,7 +129,7 @@ class OpenWithDeviceTest {
                 c.create(TheatreApi(url.toHttpUrl()), TheatreEntry("ci", "CI theatre", url), CreateScreenRequest("From alone", "public", null, hidden = true), "Phone")
             }
         }
-        waitUntil("the screen starts with the file", 15_000) { c.session.value?.currentItem?.value?.name == "Big Buck Bunny.mp4" }
+        waitUntil("the screen starts with the link", 15_000) { c.session.value?.currentItem?.value?.kind == "url" }
         val s = c.session.value!!
         waitUntil("the screen plays it, where it was", 15_000) { s.engine.anchor?.isPlaying == true && (s.engine.anchor?.expectedAt(s.clock.theatreNowMs) ?: 0.0) >= before - 0.5 }
         assertEquals("loaded once: the same libmpv file carries on", loads, c.player.loadsFlow.value)

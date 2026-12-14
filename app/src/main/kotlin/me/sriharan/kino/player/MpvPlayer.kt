@@ -277,8 +277,8 @@ class MpvPlayer(context: Context) : Playback {
         _position.value = null
         _picture.value = false
         val target = when (uri.scheme) {
-            "content" -> runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.detachFd() } }.getOrNull()?.let { "fdclose://$it" } // mpv closes it
-            "file" -> uri.path
+            // A file opened with Kino (docs §13.9) is read as a content address is, through a descriptor; mpv closes it.
+            "content", "file" -> runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.detachFd() } }.getOrNull()?.let { "fdclose://$it" } ?: uri.path
             else -> uri.toString()
         }
         if (target == null) {
