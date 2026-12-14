@@ -49,12 +49,12 @@ fun AddLinkDialog(
     busy: Boolean? = null, error: String? = null, ownFor: String? = null, initial: String = "",
 ) {
     var text by rememberSaveable { mutableStateOf(initial) }
-    BasicAlertDialog(onDismissRequest = { if (busy == null) onDismiss() }) {
+    me.sriharan.kino.ui.design.KinoSheet(me.sriharan.kino.ui.design.SheetKind.Form, onDismiss, dismissible = busy == null) {
         AddLinkCard(text, { text = it }, canAdd, onAdd, onDismiss, busy, error, ownFor)
     }
 }
 
-/** The dialog's card: title, help, the link, and Cancel · Open now · Add (or Cancel · Use this link). */
+/** The form (a bottom sheet on a phone held upright, a dialog otherwise): title, help, the link, and Cancel · Open now · Add (or Cancel · Use this link). */
 @Composable
 fun AddLinkCard(
     text: String, onText: (String) -> Unit, canAdd: Boolean, onAdd: (String, Boolean) -> Unit, onDismiss: () -> Unit,
@@ -62,9 +62,9 @@ fun AddLinkCard(
 ) {
     val youTube = YouTube.videoId(text) != null
     val valid = canAdd && LinkItems.isAddable(text) && busy == null
-    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(ownFor?.let(OwnLinks::title) ?: "Add a link", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+    run {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            me.sriharan.kino.ui.design.SheetHeader(ownFor?.let(OwnLinks::title) ?: "Add a link")
             Text(
                 if (ownFor != null) "Another link to the same video (a mirror, your own copy). Only you play it; everyone stays on the same item, in step."
                 else "A direct video link (MP4, WebM…) or a YouTube video. Everyone streams it from the source.",

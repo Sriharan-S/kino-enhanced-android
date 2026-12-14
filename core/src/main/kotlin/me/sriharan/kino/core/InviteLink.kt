@@ -12,9 +12,10 @@ data class InviteLink(val theatreId: String, val code: String) {
         const val SCHEME = "kino"
         const val WEB_PAGE = "https://kino.sriharan.me/join"
 
-        // (?U): \s is Unicode whitespace, as in .NET.
+        // Unicode whitespace as in .NET, spelled out: Android's regex engine refuses (?U) (UNICODE_CHARACTER_CLASS), which
+        // threw while this class loaded, so opening any https link with Kino crashed (found by the 0.6.0 device test).
         private val linkPattern =
-            Regex("""(?U)^(?:kino://join/|https://[^/#?\s]+/(?:join/?)?#|)(?<theatre>[a-zA-Z][a-zA-Z0-9-]{1,30})/(?<code>[0-9A-Za-z]{6})/?$""")
+            Regex("""^(?:kino://join/|https://[^/#?\s\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/(?:join/?)?#|)(?<theatre>[a-zA-Z][a-zA-Z0-9-]{1,30})/(?<code>[0-9A-Za-z]{6})/?$""")
         private val codePattern = Regex("^[0-9A-HJKMNP-TV-Z]{6}$")
 
         /** Parses an app link, a web link (invite page or web app), or "theatre/code". Returns null for anything else. */

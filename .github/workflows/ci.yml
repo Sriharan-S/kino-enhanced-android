@@ -54,6 +54,8 @@ jobs:
   device:
     name: Device tests (Android emulator, local theatre)
     runs-on: ubuntu-24.04
+    # Normally about 6 minutes; a hung test fails in 4 (DeviceTimeout) and the whole run in 30, never the 6-hour default.
+    timeout-minutes: 40
     needs: build
     steps:
       - uses: actions/checkout@v7
@@ -95,7 +97,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # Gradle's output and the app's crash log go to files, so a failure can be shown as annotations below.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.kinoTheatre=http://10.0.2.2:8787 --console=plain > device.log 2>&1 || { adb logcat -d -b crash > crash.log; adb logcat -d -s TestRunner:* AndroidRuntime:* KinoDeviceTest:* > runner.log; tail -60 device.log; exit 1; }
+          script: timeout 30m ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.kinoTheatre=http://10.0.2.2:8787 --console=plain > device.log 2>&1 || { adb logcat -d -b crash > crash.log; adb logcat -d -s TestRunner:* AndroidRuntime:* KinoDeviceTest:* > runner.log; tail -60 device.log; exit 1; }
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

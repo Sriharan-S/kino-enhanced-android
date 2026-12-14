@@ -11,13 +11,18 @@ import org.junit.runner.RunWith
 /** Runs on a device or emulator (CI): the app opens on the lobby. */
 @RunWith(AndroidJUnit4::class)
 class StartTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val timeout = DeviceTimeout()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun opensOnTheLobby() {
-        compose.onNodeWithText("Watch together, in sync.").assertIsDisplayed()
-        compose.onNodeWithText("Start a screen").assertIsDisplayed()
-        compose.onNodeWithText("Join one").assertIsDisplayed()
+        // The 0.6.0 lobby: one Start card with Create a screen, the code and Join, and Watch alone.
+        compose.onNodeWithText("Watch together, in sync").assertIsDisplayed()
+        compose.onNodeWithText("Create a screen").assertIsDisplayed()
+        compose.onNodeWithText("Join").assertIsDisplayed()
+        compose.onNodeWithText("Watch alone").assertIsDisplayed()
     }
 }

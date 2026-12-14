@@ -3,6 +3,7 @@ package me.sriharan.kino
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -48,7 +49,10 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 @OptIn(ExperimentalTestApi::class)
 class ScreenDeviceTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val timeout = DeviceTimeout()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     private val url: String? = InstrumentationRegistry.getArguments().getString("kinoTheatre")?.takeIf { it.isNotBlank() }
@@ -105,6 +109,17 @@ class ScreenDeviceTest {
         }
     }
 
+    /** Waits for a node named [text] (the redesign's tabs read "Viewers, 2"). */
+    private fun waitForDescription(text: String, ms: Long = 15_000) {
+        try {
+            compose.waitUntil(ms) { compose.onAllNodes(hasContentDescription(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val tree = runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(maxDepth = 40) }.getOrDefault("?")
+            android.util.Log.e("KinoDeviceTest", "No \"$text\" after $ms ms.\n$tree")
+            throw AssertionError("No \"$text\" after $ms ms", e)
+        }
+    }
+
     @Test
     fun a_screen_with_another_viewer() {
         val app = compose.activity.application as KinoApplication
@@ -130,15 +145,15 @@ class ScreenDeviceTest {
             ScreenSession.joinResolved(found!!.api, identity, NoPlayer(), found.screen, "Guest", null)
         }
         guest = other
-        waitForText("Viewers 2")
+        waitForDescription("Viewers, 2")
 
         // Their chat reaches the app's Chat tab.
         runBlocking { other.sendChat("Hello from the guest") }
-        step("open the Chat tab") { compose.onNodeWithText("Chat").performSemanticsAction(SemanticsActions.OnClick) }
+        step("open the Chat tab") { compose.onNodeWithTag("tab-Chat").performSemanticsAction(SemanticsActions.OnClick) }
         waitForText("Hello from the guest")
 
         // Add a link… from the Playlist tab: with nothing playing it plays at once, for both.
-        step("open the Playlist tab") { compose.onNodeWithText("Playlist", substring = true).performSemanticsAction(SemanticsActions.OnClick) }
+        step("open the Playlist tab") { compose.onNodeWithTag("tab-Playlist").performSemanticsAction(SemanticsActions.OnClick) }
         // The empty video and the Playlist tab both offer it; either opens the same dialog.
         step("open Add a link") { compose.onAllNodesWithText("Add a link…").onFirst().performSemanticsAction(SemanticsActions.OnClick) }
         step("type the link") { compose.onNodeWithTag("addLinkText").performTextInput("http://10.0.2.2:8787/clip.mp4") }

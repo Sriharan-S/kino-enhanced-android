@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -100,12 +101,11 @@ private val MEDIA_TYPES = arrayOf("video/*", "audio/*")
 private val FILE_TYPES = MEDIA_TYPES + arrayOf("application/x-subrip", "text/vtt", "text/x-ssa", "text/x-ass")
 
 /**
- * Collects the session and the player into [ScreenUiState] and shows [ScreenUi]. The fullscreen button locks the
- * orientation it asks for (as video players do); leaving the screen releases it.
+ * In a screen: collects the session and the player into [ScreenUiState] and the actions into [ScreenActions], and shows
+ * the screen's own forms (Add a link, Use my own link, Invite, the host's leave question). [PlayerRoute] draws them.
  */
-@SuppressLint("SourceLockedOrientationActivity")
 @Composable
-fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
+private fun screenState(controller: ScreenController, s: ScreenSession, fullscreen: Boolean, toggleFullscreen: () -> Unit): Pair<ScreenUiState, ScreenActions> {
     val scope = rememberCoroutineScope()
     val screen by s.screen.collectAsStateWithLifecycle()
     val theatre by controller.theatre.collectAsStateWithLifecycle()
@@ -160,41 +160,11 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         if (uri != null && target != null) controller.pickFor(target, uri)
     }
 
-    // Landscape is fullscreen; the button locks the orientation it asks for until the screen is left.
     val context = LocalContext.current
-    val activity = context as? Activity
     // Chat beyond the messages (pop-ups, reactions, unread, mute and hide here, GIFs), for as long as this session lasts.
     val chatModel = remember(s) { ChatModel(s, ChatPrefs(context, (context.applicationContext as KinoApplication).profile), (context.applicationContext as KinoApplication).http, scope, BuildConfig.GIPHY_API_KEY) }
     LaunchedEffect(chatModel) { chatModel.run() }
     val chatUi by chatModel.state.collectAsStateWithLifecycle()
-    val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val view = LocalView.current
-    DisposableEffect(fullscreen) {
-        val window = activity?.window
-        if (window != null) {
-            val insets = WindowCompat.getInsetsController(window, view)
-            if (fullscreen) {
-                insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                insets.hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                insets.show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-        onDispose { }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            activity?.window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) }
-        }
-    }
-    // The display stays awake while the screen plays (docs §16: Windows through libmpv, the web a wake lock).
-    DisposableEffect(paused) {
-        view.keepScreenOn = !paused
-        onDispose { view.keepScreenOn = false }
-    }
-
-    // Back leaves fullscreen first, then the screen.
     // The host is asked before leaving (Windows 0.6.1): who takes over, or when the screen closes; everyone else just goes.
     var askLeave by remember { mutableStateOf(false) }
     val leave: () -> Unit = {
@@ -209,10 +179,6 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             title = HostLeave.TITLE, text = HostLeave.textFor(people.coHosts, viewers, self?.id), confirm = HostLeave.YES,
             onConfirm = { askLeave = false; controller.leaveNow() }, onDismiss = { askLeave = false },
         )
-    }
-    BackHandler {
-        if (fullscreen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        else leave()
     }
 
     val saveDiag = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
@@ -280,6 +246,9 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 clip?.setPrimaryClip(ClipData.newPlainText("Kino invite", message))
             },
             onDismiss = { inviting = false },
+            onCopyCode = {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Kino code", link.code))
+            },
         )
     }
 
@@ -326,9 +295,7 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
         matching = matching,
     )
     val m = controller.media
-    ScreenUi(
-        state,
-        ScreenActions(
+    return state to ScreenActions(
             leave = leave,
             togglePlay = controller::togglePlay,
             seekTo = controller::seekTo,
@@ -341,10 +308,8 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
             playItem = { target -> if (s.can(Permissions.PLAYBACK_SKIP)) scope.launch { runCatching { s.playItem(target.id) } } },
             sendChat = chatModel::send,
             dismissNotice = controller::dismissNotice,
-            toggleFullscreen = {
-                activity?.requestedOrientation =
-                    if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            },
+            toggleFullscreen = toggleFullscreen,
+            noticeAction = controller::noticeAction,
             invite = { if (canInvite) inviting = true },
             rename = controller::rename,
             addLink = { addingLink = true },
@@ -380,7 +345,155 @@ fun ScreenRoute(controller: ScreenController, s: ScreenSession) {
                 setYouTubeQuality = m::setYouTubeQuality,
             ),
             people = people.actions,
-        ),
-        video = { if (youTube) YouTubeView(controller.youtube, youTubeControls) else VideoSurface(controller.player, Modifier) },
+        )
+}
+
+
+/**
+ * The player destination (wiki Reference-Android-Design §2, §4, §9): a screen or what plays alone, drawn by one
+ * [ScreenUi] call so the video surface carries on when alone becomes a screen (Make it a screen, docs §13.9) and when
+ * the window changes. It decides fullscreen (a phone rotates; a larger window goes immersive in place), hides the
+ * system bars while immersive, keeps the display awake while playing, and releases the orientation lock on leaving.
+ */
+// The read-through to the controller below is on purpose: the collected values drive recomposition, the direct read
+// only bridges the frame between them (StateFlowValueCalledInComposition).
+@SuppressLint("SourceLockedOrientationActivity", "StateFlowValueCalledInComposition")
+@Composable
+fun PlayerRoute(controller: ScreenController, lobby: me.sriharan.kino.ui.lobby.LobbyViewModel, openFile: () -> Unit) {
+    val session by controller.session.collectAsStateWithLifecycle()
+    val solo by controller.solo.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val window = me.sriharan.kino.ui.adaptive.windowClass()
+    var inPlace by rememberSaveable { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val fullscreen = if (window.isPhone) landscape else inPlace
+    val toggleFullscreen: () -> Unit = {
+        if (window.isPhone) {
+            activity?.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else inPlace = !inPlace
+    }
+    val immersive = me.sriharan.kino.ui.adaptive.PlayerLayout.mode(window, fullscreen) == me.sriharan.kino.ui.adaptive.PlayerMode.Immersive
+    val view = LocalView.current
+    DisposableEffect(immersive) {
+        activity?.window?.let { w ->
+            val insets = WindowCompat.getInsetsController(w, view)
+            if (immersive) {
+                insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                insets.hide(WindowInsetsCompat.Type.systemBars())
+            } else insets.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) }
+        }
+    }
+    val paused by controller.pausedFlow.collectAsStateWithLifecycle(true)
+    // The display stays awake while it plays (docs §16: Windows through libmpv, the web a wake lock).
+    DisposableEffect(paused) {
+        view.keepScreenOn = !paused
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Make it a screen (docs §13.9): the Create form over the player; on success the session starts and this same
+    // player carries on as the screen's.
+    var making by rememberSaveable { mutableStateOf(false) }
+    val lobbyState by lobby.state.collectAsStateWithLifecycle()
+    // Read through to the controller too: Make it a screen clears what plays alone and starts the session in one step,
+    // and two collected flows can land in different frames; the player must never drop out between them.
+    val s = session ?: controller.session.value
+    val pair = if (s != null) {
+        screenState(controller, s, fullscreen, toggleFullscreen)
+    } else {
+        val alone = solo ?: controller.solo.value ?: return
+        aloneState(controller, alone, fullscreen, toggleFullscreen, openFile, makeScreen = { lobby.dismissMessage(); making = true })
+    }
+    LaunchedEffect(s) { if (s != null) making = false }
+    if (making && s == null) {
+        val alone = solo
+        me.sriharan.kino.ui.lobby.CreateDialog(
+            lobbyState,
+            onCreate = { form -> lobby.create(form.request(), form.theatreId) },
+            onDismiss = { making = false; lobby.dismissMessage() },
+            startsWith = alone?.let { me.sriharan.kino.ui.lobby.StartsWith(it.title, controller.player.position) },
+            error = lobbyState.message,
+        )
+    }
+    val youTube by controller.youTubeActive.collectAsStateWithLifecycle()
+    val youTubeControls by controller.youTubeControls.collectAsStateWithLifecycle()
+    ScreenUi(pair.first, pair.second, video = { if (youTube && s != null) YouTubeView(controller.youtube, youTubeControls) else VideoSurface(controller.player, Modifier) })
+}
+
+/**
+ * Playing alone (wiki Reference-Playlist-and-Media §15.3, docs §13.9): the same player with no theatre; every
+ * control acts on this player, no permission needed; Picture, Audio and Subtitles act on what plays here.
+ */
+@Composable
+private fun aloneState(
+    controller: ScreenController,
+    solo: ScreenController.SoloState,
+    fullscreen: Boolean,
+    toggleFullscreen: () -> Unit,
+    openFile: () -> Unit,
+    makeScreen: () -> Unit,
+): Pair<ScreenUiState, ScreenActions> {
+    val position by controller.player.positionFlow.collectAsStateWithLifecycle()
+    val duration by controller.player.durationFlow.collectAsStateWithLifecycle()
+    val paused by controller.player.pausedFlow.collectAsStateWithLifecycle()
+    val error by controller.player.errorFlow.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    val media by controller.media.ui.collectAsStateWithLifecycle()
+    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) controller.media.loadSubtitle(uri)
+    }
+    val item = Item("alone", if (solo.isFile) "local" else "url", solo.title, duration, solo.uri.toString().takeIf { !solo.isFile })
+    val state = ScreenUiState(
+        screenName = "", theatreName = "", code = "", item = item, playlist = emptyList(), mapping = emptyMap(),
+        viewers = emptyList(), selfId = null, chat = emptyList(), position = position, duration = duration,
+        playing = !paused, zone = me.sriharan.kino.core.sync.SyncZone.InSync, pingMs = null, reconnecting = false,
+        canToggle = true, canSeek = duration != null, canAdd = false, canChat = false, error = error,
+        fullscreen = fullscreen, busy = busy,
+        media = media.copy(inScreen = false, canSeek = true),
+        alone = AloneInfo(solo.title, solo.checking, solo.resumedAt),
     )
+    val m = controller.media
+    val actions = ScreenActions(
+        leave = controller::showLobbyFromSolo,
+        togglePlay = controller::soloToggle,
+        seekTo = controller::soloSeekTo,
+        seekBy = controller::soloSeekBy,
+        openFiles = openFile,
+        pickFor = {},
+        playItem = {},
+        sendChat = {},
+        dismissNotice = {},
+        toggleFullscreen = toggleFullscreen,
+        media = MediaActions(
+            chooseSubtitle = m::chooseSubtitle,
+            loadSubtitleFile = { pickSubtitle.launch(arrayOf("*/*")) },
+            setSubOffset = m::setSubtitleOffset,
+            setSubStyle = m::setSubtitleStyle,
+            selectAudio = m::selectAudio,
+            setView = m::setView,
+            setPerFile = m::rememberForFile,
+            resetView = m::resetView,
+            setVolume = m::setVolume,
+            nudgeVolume = m::nudgeVolume,
+            toggleMute = m::toggleMute,
+            answerBoost = m::answerBoost,
+            chapterPictures = controller::chapterPictures,
+            seekChapter = controller::soloSeekTo,
+            toggleRemaining = m::toggleRemaining,
+        ),
+        alone = AlonePlayerActions(
+            toLobby = controller::showLobbyFromSolo,
+            openFile = openFile,
+            makeScreen = makeScreen,
+            startOver = controller::soloStartOver,
+        ),
+    )
+    return state to actions
 }

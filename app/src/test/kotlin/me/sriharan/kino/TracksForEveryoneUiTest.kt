@@ -1,5 +1,8 @@
 package me.sriharan.kino
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -92,7 +95,7 @@ class TracksForEveryoneUiTest {
         val actions = MediaActions(selectAudio = { picked += it }, setTracks = { p, d, a -> sets += Triple(p, d, a) })
         compose.setContent {
             KinoTheme(dark = true) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) { MediaSheetContent(sheet, m, actions) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) { androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp)) { MediaSheetContent(sheet, m, actions) } }
             }
         }
         compose.waitForIdle()

@@ -141,6 +141,10 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setOptionString("sub-fonts-dir", configDir.path)
         // Options before init. Android draws through a Surface (gpu, OpenGL ES) and decodes with MediaCodec where it
         // can, falling back to software (C-15.1).
+        // A load waits for the first surface ([loadfile]): gpu without a surface fails the whole load ("Missing surface
+        // pointer" → "No video or audio streams selected"), which a file opened with Kino hit, loading before the
+        // player's SurfaceView existed (0.6.0 Open with device test). mpv-android waits the same way; switching the
+        // output to gpu while a file was already loading hung the device tests.
         mpv.setOptionString("vo", "gpu")
         mpv.setOptionString("gpu-context", "android")
         mpv.setOptionString("opengl-es", "yes")
@@ -245,9 +249,36 @@ class MpvPlayer(context: Context) : Playback {
 
     // ---- Surface ---------------------------------------------------------------------------
 
+    /** Whether a surface is attached (the picture goes to it); while detached the output is null and loads still work. */
+    @Volatile var hasSurface = false
+        private set
+
+    private val loadLock = Any()
+    /** Whether a surface was ever attached; until then loads wait in [pendingLoad]. */
+    private var surfaceSeen = false
+    private var pendingLoad: String? = null
+
     fun attachSurface(surface: Surface) {
         mpv.attachSurface(surface)
         mpv.setPropertyString("vo", "gpu")
+        hasSurface = true
+        val waiting = synchronized(loadLock) {
+            surfaceSeen = true
+            pendingLoad.also { pendingLoad = null }
+        }
+        if (waiting != null) {
+            me.sriharan.kino.core.log.KinoLog.info("player", "loadfile now that the picture has a surface")
+            mpv.command(arrayOf("loadfile", waiting, "replace"))
+        }
+    }
+
+    /** Loads [target] now, or once the first surface is attached (see the vo option in init). */
+    private fun loadfile(target: String) {
+        val now = synchronized(loadLock) {
+            if (surfaceSeen) true else { pendingLoad = target; false }
+        }
+        if (now) mpv.command(arrayOf("loadfile", target, "replace"))
+        else me.sriharan.kino.core.log.KinoLog.info("player", "loadfile waits for the picture's surface")
     }
 
     fun surfaceSize(width: Int, height: Int) {
@@ -258,6 +289,7 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     fun detachSurface() {
+        hasSurface = false
         mpv.setPropertyString("vo", "null")
         mpv.detachSurface()
     }
@@ -277,8 +309,8 @@ class MpvPlayer(context: Context) : Playback {
         _position.value = null
         _picture.value = false
         val target = when (uri.scheme) {
-            "content" -> runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.detachFd() } }.getOrNull()?.let { "fdclose://$it" } // mpv closes it
-            "file" -> uri.path
+            // A file opened with Kino (docs §13.9) is read as a content address is, through a descriptor; mpv closes it.
+            "content", "file" -> runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.detachFd() } }.getOrNull()?.let { "fdclose://$it" } ?: uri.path
             else -> uri.toString()
         }
         if (target == null) {
@@ -292,7 +324,7 @@ class MpvPlayer(context: Context) : Playback {
         // Google's hosts are asked as a browser asks them (Windows 0.6.1); every other link with libmpv's own agent.
         if (isLink) mpv.setPropertyString("user-agent", me.sriharan.kino.core.media.LinkProbe.userAgentFor(uri.toString()))
         me.sriharan.kino.core.log.KinoLog.info("player", "loadfile ${me.sriharan.kino.core.log.LogText.url(uri.toString())}")
-        mpv.command(arrayOf("loadfile", target, "replace"))
+        loadfile(target)
     }
 
     /**
@@ -321,7 +353,7 @@ class MpvPlayer(context: Context) : Playback {
         mpv.setPropertyString("user-agent", userAgent)
         for (a in sel.audio) mpv.command(arrayOf("change-list", "audio-files", "append", a.url))
         Diag.add("player", "load a YouTube stream: ${sel.video.height}p ${sel.video.codec ?: "?"}${if (sel.video.videoOnly) " + ${sel.audio.size} audio" else " (muxed)"}, ${sel.captions.size} captions")
-        mpv.command(arrayOf("loadfile", sel.video.url, "replace"))
+        loadfile(sel.video.url)
     }
 
     /** A YouTube stream's leftovers (its sound files, its agent) don't apply to the next load. */
@@ -365,6 +397,7 @@ class MpvPlayer(context: Context) : Playback {
     }
 
     fun stop() {
+        synchronized(loadLock) { pendingLoad = null }
         forgetYouTube()
         _picture.value = false
         mpv.command(arrayOf("stop"))

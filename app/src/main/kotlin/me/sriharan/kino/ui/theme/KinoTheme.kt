@@ -38,8 +38,9 @@ private val KinoTypography: Typography = Typography().let { t ->
 val LocalKinoColors = staticCompositionLocalOf { KinoDarkExtraColors }
 
 /**
- * Kino's theme: the original Kino's colours (no dynamic colour, no gradients), following the system's dark or light
- * setting, with Lexend.
+ * Kino's theme: the original Kino's colours (no gradients), following the system's dark or light setting, with Lexend
+ * and Material's shape scale. Dynamic colour (Material You) is off on purpose: Kino looks the same on every phone and on
+ * Windows and the web (wiki Reference-Android-Design §7).
  */
 @Composable
 fun KinoTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
@@ -47,6 +48,7 @@ fun KinoTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> 
         MaterialTheme(
             colorScheme = if (dark) KinoDarkColors else KinoLightColors,
             typography = KinoTypography,
+            shapes = KinoShapes,
             content = content,
         )
     }

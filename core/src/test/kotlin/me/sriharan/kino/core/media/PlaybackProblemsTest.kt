@@ -5,6 +5,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackProblemsTest {
+    /** The picture's output not starting (no surface, no GPU context) is said as that, not blamed on the file or link. */
+    @Test
+    fun an_output_that_couldnt_start_isnt_the_files_fault() {
+        for (isLink in listOf(false, true)) {
+            val p = PlaybackProblems()
+            assertNull(p.onLog("vo/gpu", "Failed initializing any suitable GPU context!"))
+            assertNull(p.onLog("cplayer", "Error opening/initializing the selected video_out (--vo) device."))
+            assertEquals(PlaybackProblems.OUTPUT_FAILED, p.endFile(isLink, PlaybackProblems.MPV_ERROR_NOTHING_TO_PLAY))
+            p.reset()
+            assertEquals(isLink, p.endFile(isLink, PlaybackProblems.MPV_ERROR_NOTHING_TO_PLAY) == PlaybackProblems.LINK_FAILED)
+        }
+    }
+
     @Test
     fun a_decoder_that_fails_names_the_codec_at_once() {
         val p = PlaybackProblems()

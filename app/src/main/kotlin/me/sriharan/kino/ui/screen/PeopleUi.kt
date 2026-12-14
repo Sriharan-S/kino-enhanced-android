@@ -401,7 +401,7 @@ fun ViewerActionsSheet(
     onQuiet: (String?) -> Unit = {},
     onAction: (Action) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    me.sriharan.kino.ui.design.KinoSheet(me.sriharan.kino.ui.design.SheetKind.Panel, onDismiss, padded = false) {
         ViewerActionsContent(state, target, away, onAction, onQuiet)
     }
 }
@@ -410,7 +410,7 @@ fun ViewerActionsSheet(
 @Composable
 fun ViewerActionsContent(state: ScreenUiState, target: ViewerInfo, away: Boolean, onAction: (Action) -> Unit, onQuiet: (String?) -> Unit = {}) {
     val list = People.actions(state.self, target, state.roles, state.coHosts, away)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             ColourDot(dotColour(target, state.roles), 12)
             Spacer(Modifier.width(12.dp))

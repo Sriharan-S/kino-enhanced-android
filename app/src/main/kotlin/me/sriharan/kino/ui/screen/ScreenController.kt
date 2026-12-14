@@ -43,6 +43,7 @@ import me.sriharan.kino.core.media.RelativeSeek
 import me.sriharan.kino.core.media.ResumePositions
 import me.sriharan.kino.core.media.Solo
 import me.sriharan.kino.core.media.LocalFile
+import me.sriharan.kino.core.media.MakeScreen
 import me.sriharan.kino.core.media.MatchKind
 import me.sriharan.kino.core.media.MediaMatch
 import me.sriharan.kino.core.media.YouTube
@@ -192,6 +193,37 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     private var soloLoading = false
     private var resumedJob: Job? = null
 
+    /**
+     * Subtitle files for "Next to the video" alone (name → URI): those shared together with the video, and for a
+     * `file://` video the ones in its folder when Kino may read it. A `content://` address has no folder to look in.
+     */
+    private var aloneBeside: List<Pair<String, String>> = emptyList()
+
+    // ---- Make it a screen (docs §13.9) ----------------------------------------------------------
+
+    /**
+     * A YouTube link opened with Kino or shared to it outside a screen: Android can't play YouTube alone, so the next
+     * screen created starts with it ([create]). Null when none waits.
+     */
+    private val _pendingYouTube = MutableStateFlow<String?>(null)
+    val pendingYouTube: StateFlow<String?> = _pendingYouTube.asStateFlow()
+    private val pendingYouTubeTitle = MutableStateFlow<String?>(null)
+
+    /**
+     * What a screen created now starts with: the waiting YouTube video's title (or `the YouTube video` while it is looked
+     * up), else what plays alone; null when it would start empty. For Make it a screen's hint ([MakeScreen.startsWith]).
+     */
+    val makeScreenWith: StateFlow<String?> = combine(_solo, _pendingYouTube, pendingYouTubeTitle) { solo, yt, ytTitle ->
+        if (yt != null) ytTitle ?: "the YouTube video" else solo?.title
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+
+    /** The hand-over of what played alone to the new screen is under way: the item doesn't count as loaded yet. */
+    private var handingOver = false
+    private var handover: Job? = null
+
+    /** What each notice's button does, by notice id (`Play alone instead`). */
+    private val noticeActions = mutableMapOf<Long, () -> Unit>()
+
     /** In a screen: the stored position the bottom banner offers (§11), or null. */
     private val _resumeOffer = MutableStateFlow<Double?>(null)
     val resumeOffer: StateFlow<Double?> = _resumeOffer.asStateFlow()
@@ -242,12 +274,38 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         resume.save(PlayerPrefs.mediaKey(item), pos, playback.mediaDuration ?: item.duration)
     }
 
-    /** Lobby: Open a file (alone). It plays at once; a stored position applies when it is ready. */
-    fun openAlone(uri: Uri) {
+    /**
+     * Lobby: Open a file (alone), and a file opened with Kino outside a screen (docs §13.9). It plays at once, replacing
+     * what played alone; a stored position, its picture settings and a same-named subtitle file apply when it is ready.
+     */
+    fun openAlone(uri: Uri) = openAloneWith(uri, emptyList())
+
+    /** [openAlone] with subtitle files that came with it (shared together), kept for "Next to the video". */
+    private fun openAloneWith(uri: Uri, beside: List<Pair<String, String>>) {
         if (_session.value != null) return
         viewModelScope.launch {
             val title = MediaProbe.displayName(app, uri) ?: uri.lastPathSegment ?: "Video"
-            startAlone(SoloState(title, uri, isFile = true))
+            val folder = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { folderSubtitles(uri) }
+            if (_session.value != null) return@launch
+            startAlone(SoloState(title, uri, isFile = true), BesideSubtitles.keep(folder, beside))
+        }
+    }
+
+    /**
+     * The subtitle files beside a `file://` video, when its folder can be read (Android 11 and later rarely let an app
+     * read another app's folder without a storage permission, which Kino doesn't ask for). A `content://` address
+     * names no folder, so nothing is found for it.
+     */
+    private fun folderSubtitles(uri: Uri): List<Pair<String, String>> {
+        if (uri.scheme != "file") return emptyList()
+        return try {
+            val dir = java.io.File(uri.path ?: return emptyList()).parentFile ?: return emptyList()
+            dir.listFiles().orEmpty()
+                .filter { it.isFile && BesideSubtitles.isSubtitle(it.name) && it.canRead() }
+                .sortedWith { a, b -> MediaMatch.naturalCompare(a.name, b.name) }
+                .map { it.name to Uri.fromFile(it).toString() }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
@@ -279,15 +337,28 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         }
     }
 
-    private fun startAlone(next: SoloState) {
+    private fun startAlone(next: SoloState, beside: List<Pair<String, String>> = emptyList()) {
         saveSoloNow()
         player.stop()
+        media.attachAlone(null)
         soloKey = null
         soloLoading = true
+        aloneBeside = beside
+        _pendingYouTube.value = null // what was opened last is what a new screen starts with
+        pendingYouTubeTitle.value = null
         _solo.value = next
         player.load(next.uri)
         player.setPaused(false) // as Windows: it plays at once
     }
+
+    /** What plays alone as an item for the Picture, Audio and Subtitles sheets (same key as its resume position). */
+    private fun aloneItem(solo: SoloState, length: Double?) = Item(
+        id = MediaController.ALONE_ID,
+        kind = if (solo.isFile) "local" else "url",
+        name = solo.title,
+        duration = length,
+        url = if (solo.isFile) null else solo.uri.toString(),
+    )
 
     private fun onSoloLoaded() {
         val solo = _solo.value ?: return
@@ -295,6 +366,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         val length = player.mediaDuration
         val key = if (solo.isFile) ResumePositions.keyForFile(solo.title, length) else solo.uri.toString()
         soloKey = key
+        // Every local option alone (docs §13.9): picture, audio, subtitles, with a same-named file next to it.
+        media.attachAlone(aloneItem(solo, length))
+        media.setBeside(if (solo.isFile) BesideSubtitles.forVideo(aloneBeside, solo.title)?.let { SubChoice.Beside(it.first, it.second) } else null)
         val at = resume.value.value.soloResume(key, length) ?: return
         player.seek(at)
         _solo.value = solo.copy(resumedAt = at)
@@ -340,7 +414,9 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         saveSoloNow()
         soloKey = null
         soloLoading = false
+        aloneBeside = emptyList()
         _solo.value = null
+        media.attachAlone(null)
         player.stop()
     }
 
@@ -392,18 +468,137 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         leave(sendReason = false)
         val s = ScreenSession.joinResolved(found.api, app.identity, playback, found.screen, name, password, localNow)
         val carry = handOverSolo()
+        clearPendingYouTube() // it was waiting for a screen of one's own
         attach(s, found.theatre)
         carry?.let { carryIntoScreen(s, it) }
     }
 
+    /**
+     * Create (and Make it a screen, docs §13.9): the new screen starts with a waiting YouTube link ([pendingYouTube]),
+     * else with what plays alone, which carries on without reloading ([createCarrying]); else it starts empty. If the
+     * theatre is unavailable or refuses, this throws before anything changes: what plays alone plays on.
+     */
     override suspend fun create(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String) {
         KinoLog.ui("create a screen on ${theatre.name}")
         leave(sendReason = false)
-        val (s, created) = ScreenSession.create(api, app.identity, playback, req, name, localNow)
+        val solo = _solo.value
+        // Only a file or link that has loaded can be adopted; one still opening (or that failed) is offered as before.
+        val alone = solo?.takeIf { !soloLoading && player.mediaDuration != null && player.errorFlow.value == null }
+            ?.let { MakeScreen.Alone(it.title, it.uri.toString(), it.isFile, player.mediaDuration) }
+        when (val plan = MakeScreen.plan(_pendingYouTube.value, alone, player.position, player.isPaused, solo?.shown == true, soloWasPlaying)) {
+            is MakeScreen.Start.Carry -> return createCarrying(api, theatre, req, name, plan)
+            is MakeScreen.Start.YouTubeVideo -> {
+                val (s, created) = ScreenSession.create(api, app.identity, playback, req, name, localNow)
+                app.prefs.rememberScreen(created.screenId)
+                if (_solo.value != null) closeAlone() // the YouTube link was opened last: what played alone stays behind
+                clearPendingYouTube()
+                attach(s, theatre)
+                KinoLog.ui("the new screen starts with the YouTube link opened with Kino")
+                addLink(plan.watchUrl, openNow = true)
+            }
+            null -> {
+                val (s, created) = ScreenSession.create(api, app.identity, playback, req, name, localNow)
+                app.prefs.rememberScreen(created.screenId)
+                val carry = handOverSolo()
+                attach(s, theatre)
+                carry?.let { carryIntoScreen(s, it) }
+            }
+        }
+    }
+
+    /**
+     * Make it a screen with what plays alone (docs §13.9): the engine is held off the player ([PlaybackSwitch.held])
+     * from before the screen exists, so the empty screen's anchor never pauses it or takes it to 0. Once created, the
+     * player is not stopped: what played alone becomes the first item (a file as a candidate of this device, so its
+     * row reads ✓ your copy; a link by its address) and [ensureLoaded] adopts the loaded player instead of loading
+     * it. [finishHandover] then sends `seek` to where it is and `play` if it plays, and lets the engine drive.
+     */
+    private suspend fun createCarrying(api: TheatreApi, theatre: TheatreEntry, req: CreateScreenRequest, name: String, plan: MakeScreen.Start.Carry) {
+        saveSoloNow()
+        playback.held = true
+        val (s, created) = try {
+            ScreenSession.create(api, app.identity, playback, req, name, localNow)
+        } catch (e: Throwable) {
+            playback.held = false // nothing changed: it plays on alone
+            throw e
+        }
         app.prefs.rememberScreen(created.screenId)
-        val carry = handOverSolo()
+        val alone = plan.alone
+        KinoLog.ui("make it a screen: the new screen starts with the ${if (alone.isFile) "file" else "link"} playing alone")
+        // Alone → the screen, the player untouched; made from the lobby (which paused it), it plays on if it was playing.
+        if (plan.playing && player.isPaused) player.setPaused(false)
+        soloKey = null
+        soloLoading = false
+        resumedJob?.cancel()
+        _solo.value = null
+        media.handOverAlone()
+        val beside = aloneBeside
+        aloneBeside = emptyList()
+        val file = if (alone.isFile) LocalFile(alone.address, alone.duration, alone.title) else null
+        if (file != null) _candidates.value = listOf(file)
+        // The source ensureLoaded will find for the item: the file's address, or the link (a Drive link is already direct).
+        loaded = "" to (if (alone.isFile) alone.address else GoogleDrive.directLink(alone.address) ?: alone.address)
+        handingOver = true
         attach(s, theatre)
-        carry?.let { carryIntoScreen(s, it) }
+        if (beside.isNotEmpty()) _beside.value = BesideSubtitles.keep(emptyList(), beside)
+        handover = viewModelScope.launch { finishHandover(s, plan, file) }
+    }
+
+    /**
+     * The rest of Make it a screen: `load` (as host: the file's name and length, or the link), and once it is the
+     * current item, `seek` to where the player is now and `play` if it was playing (it is paused at 0 after `load`).
+     * When the anchor is that one ([MakeScreen.settled]) the item counts as loaded and the engine takes over, closing the
+     * small drift by speed. If the item never becomes current (a refusal), the screen is left and it plays on alone.
+     */
+    private suspend fun finishHandover(s: ScreenSession, plan: MakeScreen.Start.Carry, file: LocalFile?) {
+        val alone = plan.alone
+        var refusal: String? = null
+        val watch = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            s.events.collect { e -> if (e is SessionEvent.Error && refusal == null) refusal = me.sriharan.kino.ui.refusalText(e.error.code, e.error.message) }
+        }
+        try {
+            if (file != null) s.loadLocal(alone.title, alone.duration) else s.loadUrl(alone.address, alone.title, alone.duration)
+            val item = kotlinx.coroutines.withTimeoutOrNull(MakeScreen.ITEM_TIMEOUT_MS) { s.currentItem.first { it != null } }
+            if (_session.value !== s) return
+            if (item == null) return backToAlone(plan, refusal ?: "it wasn't added")
+            if (file != null && item.isLocal) _manual.value = _manual.value + (item.id to file)
+            resumeDismissed += PlayerPrefs.mediaKey(item) // it is where it was: no "You were at" offer
+            val at = player.position?.takeIf { it.isFinite() } ?: plan.position
+            s.seek(at)
+            if (plan.playing) s.play()
+            kotlinx.coroutines.withTimeoutOrNull(MakeScreen.ANCHOR_TIMEOUT_MS) {
+                while (true) {
+                    val a = s.engine.anchor
+                    if (a != null && MakeScreen.settled(a.itemId, a.isPlaying, a.position, a.at, item.id, at, plan.playing, s.clock.theatreNowMs)) break
+                    kotlinx.coroutines.delay(50)
+                }
+            } ?: Diag.add("media", "make it a screen: the anchor didn't settle; the engine takes over")
+            handingOver = false
+            if (_session.value !== s) return
+            val now = s.currentItem.value
+            if (now?.id == item.id && loaded?.first == item.id) s.engine.loadedItemId = item.id else ensureLoaded(s, now, _mapping.value)
+        } finally {
+            watch.cancel()
+            handingOver = false
+            playback.held = false
+        }
+    }
+
+    /**
+     * The screen was made but couldn't start with what played alone: it is left, the player untouched, and it plays on
+     * alone as before (its resume key, options and subtitles), with the reason in the lobby's message.
+     */
+    private suspend fun backToAlone(plan: MakeScreen.Start.Carry, reason: String?) {
+        val alone = plan.alone
+        Diag.add("media", "make it a screen: the item didn't start; back to alone")
+        handover = null // this is the hand-over: leaving mustn't cancel it
+        leave(sendReason = false, keepPlayer = true)
+        if (_session.value != null) return // another screen meanwhile
+        val state = SoloState(alone.title, alone.address.toUri(), alone.isFile)
+        _solo.value = state
+        soloKey = if (alone.isFile) ResumePositions.keyForFile(alone.title, alone.duration) else alone.address
+        media.attachAlone(aloneItem(state, alone.duration))
+        lobbyNotice(MakeScreen.couldNotStart(alone.title, reason))
     }
 
     private fun carryIntoScreen(s: ScreenSession, uri: Uri) {
@@ -416,17 +611,23 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         viewModelScope.launch { leave(sendReason = false) }
     }
 
-    private suspend fun leave(sendReason: Boolean, reason: String? = null) {
+    /** [keepPlayer]: what plays goes on (Make it a screen that couldn't start goes back to playing alone). */
+    private suspend fun leave(sendReason: Boolean, reason: String? = null, keepPlayer: Boolean = false) {
         val s = _session.value ?: return
         app.screenActions = null
         PlaybackService.stop(app)
+        handover?.cancel()
+        handover = null
+        handingOver = false
+        playback.held = false
+        noticeActions.clear()
         attached?.cancel()
         attached = null
         _session.value = null
         _theatre.value = null
         s.close()
         media.detach()
-        player.stop()
+        if (!keepPlayer) player.stop()
         youtube.stop()
         playback.active = player
         _youTubeActive.value = false
@@ -593,7 +794,8 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         if (loading == key) return
         if (loaded?.second == source && player.mediaDuration != null) {
             loaded = key
-            s.engine.loadedItemId = item.id
+            // Make it a screen: it counts as loaded once the anchor is the one asked for (finishHandover).
+            if (!handingOver) s.engine.loadedItemId = item.id
             media.onFileLoaded(item)
             return
         }
@@ -785,7 +987,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
 
     /** The Chapters list opened: its pictures are taken from the loaded file or link (C-12.16). */
     fun chapterPictures() {
-        val source = loaded?.second ?: return
+        val source = (if (_session.value == null) _solo.value?.uri?.toString() else loaded?.second) ?: return
         media.chapterPictures(source.toUri())
     }
 
@@ -896,7 +1098,11 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
      * them all as candidates, then (adding, with `playlist.add`) add those not already on the playlist by the same
      * name, in chunks of 100; otherwise say how many items now have a file here.
      */
-    private suspend fun offerNow(uris: List<Uri>, add: Boolean, names: List<String>? = null, openNow: Boolean = false, shared: Boolean = false) {
+    private suspend fun offerNow(
+        uris: List<Uri>, add: Boolean, names: List<String>? = null, openNow: Boolean = false, shared: Boolean = false,
+        /** Only matched, and none of the files is an item's file now: this instead of `Matched m of l items.` */
+        onUnmatched: (() -> Unit)? = null,
+    ) {
         val s = _session.value ?: return
         val known = _candidates.value.associateBy { it.path }
         val named = uris.mapIndexed { i, u -> u to (names?.getOrNull(i) ?: MediaProbe.displayName(app, u) ?: u.lastPathSegment ?: "") }
@@ -914,6 +1120,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
         val mapping = MediaMatch.autoMap(items, _candidates.value, _manual.value.filterKeys { id -> items.any { it.id == id } })
         _mapping.value = mapping
         if (!add || !s.can(Permissions.PLAYLIST_ADD)) {
+            if (onUnmatched != null && files.none { f -> mapping.values.any { it.path == f.path } }) return onUnmatched()
             showNotice(FolderMedia.matched(items.count { it.isLocal && it.id in mapping }, items.count { it.isLocal }))
             return
         }
@@ -950,8 +1157,14 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
      * [Incoming.decide]): alone, the first plays here; in a screen one file can be your copy of the current item, or
      * they are added (with `playlist.add`) or matched. Subtitle files among them wait for their video (C-17.2).
      * [lobbyMessage] says what couldn't be used when no screen is open.
+     *
+     * [opened]: **Open with Kino** (docs §13.9; `Received.Files.opened`) rather than Share. Outside a screen both play
+     * the file alone at once, replacing what played alone (with the subtitle files that came with it, for "Next to the
+     * video"). In a screen one opened file is Open now with `playlist.add` (one already on the playlist is played); one
+     * file (opened or shared) that can't be added and matches no item gets the sticky notice
+     * [Incoming.cantPlayForEveryone] with **Play alone instead** ([noticeAction]).
      */
-    fun receiveFiles(uris: List<Uri>, lobbyMessage: (String) -> Unit) {
+    fun receiveFiles(uris: List<Uri>, lobbyMessage: (String) -> Unit, opened: Boolean = false) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             val named = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -959,40 +1172,108 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
             }
             val (subs, rest) = named.partition { BesideSubtitles.isSubtitle(it.second) }
             val media = rest.filter { FolderMedia.isMedia(it.second, it.third) }.sortedWith { a, b -> MediaMatch.naturalCompare(a.second, b.second) }
+            val subFiles = subs.map { it.second to it.first.toString() }
             val s = _session.value
             val item = s?.currentItem?.value
             val needsFile = item != null && item.isLocal && item.id !in _mapping.value
-            when (Incoming.decide(media.size, s != null, needsFile, s?.can(Permissions.PLAYLIST_ADD) == true)) {
+            val action = Incoming.decide(media.size, s != null, needsFile, s?.can(Permissions.PLAYLIST_ADD) == true, opened)
+            KinoLog.ui("${if (opened) "opened" else "shared"}: ${uris.size} file(s), ${media.size} media, ${subs.size} subtitles → $action")
+            when (action) {
                 Incoming.Action.None -> if (s == null) lobbyMessage(Incoming.NOT_MEDIA) else {
-                    keepBeside(subs.map { it.second to it.first.toString() })
+                    keepBeside(subFiles)
                     showNotice(if (subs.isNotEmpty()) FolderMedia.SUBTITLES_KEPT else Incoming.NOTHING)
                 }
-                Incoming.Action.PlayHere -> openAlone(media[0].first)
+                Incoming.Action.PlayHere -> {
+                    KinoLog.ui("${if (opened) "opened with Kino" else "shared to Kino"}: plays alone")
+                    openAloneWith(media[0].first, subFiles)
+                }
                 Incoming.Action.UseAsCopy -> {
-                    keepBeside(subs.map { it.second to it.first.toString() })
+                    keepBeside(subFiles)
                     pickFor(item!!, media[0].first)
                     showNotice(Incoming.usingAsCopy(media[0].second, item.name))
                 }
-                Incoming.Action.Add, Incoming.Action.Match -> {
-                    keepBeside(subs.map { it.second to it.first.toString() })
-                    offerNow(media.map { it.first }, add = s!!.can(Permissions.PLAYLIST_ADD), names = media.map { it.second }, shared = true)
+                Incoming.Action.OpenNow -> {
+                    keepBeside(subFiles)
+                    offerNow(listOf(media[0].first), add = true, names = listOf(media[0].second), openNow = true)
+                }
+                Incoming.Action.Add -> {
+                    keepBeside(subFiles)
+                    offerNow(media.map { it.first }, add = true, names = media.map { it.second }, shared = true)
+                }
+                Incoming.Action.Match -> {
+                    keepBeside(subFiles)
+                    val first = media[0]
+                    val offerAlone = { offerPlayAlone(first.first, first.second, subFiles) }
+                    offerNow(
+                        media.map { it.first }, add = false, names = media.map { it.second }, shared = true,
+                        onUnmatched = offerAlone.takeIf { Incoming.offerAlone(media.size, matchedAny = false) },
+                    )
                 }
             }
         }
     }
 
+    /** The sticky notice for a file that can't play for everyone here, with Play alone instead (docs §13.9). */
+    private fun offerPlayAlone(uri: Uri, name: String, beside: List<Pair<String, String>>) {
+        val n = noticeStack.show(Incoming.cantPlayForEveryone(name), sticky = true, action = Incoming.PLAY_ALONE_INSTEAD)
+        noticeActions[n.id] = {
+            KinoLog.ui("play alone instead: leave the screen")
+            viewModelScope.launch {
+                leave(sendReason = false)
+                openAloneWith(uri, beside)
+            }
+        }
+        publishNotices()
+    }
+
+    /** A notice's button ([NoticeStack.Notice.action]): does what it says, once, and the notice goes. */
+    fun noticeAction(id: Long) {
+        noticeStack.find(id) ?: return
+        val action = noticeActions.remove(id)
+        dismissNotice(id)
+        action?.invoke()
+    }
+
     /**
-     * A link shared to Kino (C-13.6): in a screen it is added as Add a link… does (played at once when nothing plays),
-     * with `playlist.add_external`; alone it plays here, except YouTube, which plays only in a screen.
+     * A link shared to Kino or opened with it (C-13.6, docs §13.9): in a screen it is added as Add a link… does (played
+     * at once when nothing plays), with `playlist.add_external`; outside one it plays here alone, except YouTube, which
+     * Android plays only in a screen: it waits as [pendingYouTube] and the next screen created starts with it (the UI
+     * offers Make it a screen straight away).
      */
-    fun receiveLink(url: String, lobbyMessage: (String) -> Unit) {
+    fun receiveLink(url: String, @Suppress("UNUSED_PARAMETER") lobbyMessage: (String) -> Unit) {
         val s = _session.value
         if (s == null) {
-            if (YouTube.videoId(url) != null) lobbyMessage(Solo.YOUTUBE_ALONE) else playLinkAlone(url)
+            if (YouTube.videoId(url) != null) startWithYouTube(url) else playLinkAlone(url)
             return
         }
         if (!s.can(Permissions.PLAYLIST_ADD_EXTERNAL)) return showNotice(Incoming.NO_LINK_PERMISSION)
         addLink(url, openNow = false, announce = true)
+    }
+
+    /**
+     * Make it a screen with a YouTube video (docs §13.9): the next screen created starts with it ([create]); its title
+     * is looked up meanwhile for [makeScreenWith]. Not a YouTube link: nothing happens.
+     */
+    fun startWithYouTube(url: String) {
+        val id = YouTube.videoId(url) ?: return
+        KinoLog.ui("a YouTube link waits for a new screen")
+        _pendingYouTube.value = url
+        pendingYouTubeTitle.value = null
+        viewModelScope.launch {
+            val title = try {
+                YouTube.title(app.http, id)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                null
+            }
+            if (_pendingYouTube.value == url) pendingYouTubeTitle.value = title
+        }
+    }
+
+    /** The waiting YouTube link is no longer wanted (the UI's Not now, or something else opened). */
+    fun clearPendingYouTube() {
+        _pendingYouTube.value = null
+        pendingYouTubeTitle.value = null
     }
 
     /** Why something opened alone can't play, in the lobby's message card. */
@@ -1012,6 +1293,7 @@ class ScreenController(private val app: KinoApplication) : ViewModel(), SessionS
     /** Publishes the stack and wakes up when the next timed notice is due. */
     private fun publishNotices() {
         _notices.value = noticeStack.items
+        if (noticeActions.isNotEmpty()) noticeActions.keys.retainAll(noticeStack.items.map { it.id }.toSet())
         expiry?.cancel()
         val due = noticeStack.nextExpiry() ?: return
         expiry = viewModelScope.launch {

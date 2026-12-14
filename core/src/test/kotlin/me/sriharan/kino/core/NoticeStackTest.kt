@@ -62,6 +62,30 @@ class NoticeStackTest {
     }
 
     @Test
+    fun a_notice_can_carry_one_action_and_is_found_while_shown() {
+        val plain = stack.show("Added Film.mkv.")
+        assertNull(plain.action)
+        val alone = stack.show("Film.mkv can't play for everyone: you can't add to this screen's playlist.", sticky = true, action = "Play alone instead")
+        assertEquals("Play alone instead", stack.find(alone.id)?.action)
+        t = 60_000
+        stack.expire()
+        assertEquals(alone, stack.find(alone.id)) // sticky: still there, with its action
+        assertNull(stack.find(plain.id)) // timed out
+
+        // The same text again is a new notice: the old id is gone.
+        val again = stack.show(alone.text, sticky = true, action = "Play alone instead")
+        assertNull(stack.find(alone.id))
+        assertEquals(again, stack.find(again.id))
+        stack.dismiss(again.id)
+        assertNull(stack.find(again.id))
+
+        // Another item clears it like any sticky notice.
+        val third = stack.show("x", sticky = true, action = "Play alone instead")
+        stack.clearSticky()
+        assertNull(stack.find(third.id))
+    }
+
+    @Test
     fun clear_empties_it() {
         stack.show("a", sticky = true)
         stack.show("b")

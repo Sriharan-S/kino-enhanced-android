@@ -22,6 +22,17 @@ class LocalPrefs(context: Context, profile: String = Profiles.DEFAULT) {
         get() = prefs.getString(KEY_NAME, null)?.let(::cleanName)
         set(value) = prefs.edit { putString(KEY_NAME, value?.let(::cleanName)) }
 
+    /**
+     * The last screen created here (its name and whether it was private), so Create a screen and Make it a screen start
+     * from them (docs §13.9: "the remembered name and visibility").
+     */
+    var lastScreenName: String?
+        get() = prefs.getString(KEY_LAST_SCREEN, null)
+        set(value) = prefs.edit { putString(KEY_LAST_SCREEN, value?.trim()?.take(64)) }
+    var lastScreenPrivate: Boolean
+        get() = prefs.getBoolean(KEY_LAST_PRIVATE, false)
+        set(value) = prefs.edit { putBoolean(KEY_LAST_PRIVATE, value) }
+
     /** Screen ids joined or created here, newest first, at most [MAX_JOINED_SCREENS]. */
     val joinedScreens: List<String>
         get() = prefs.getString(KEY_JOINED, null)?.let {
@@ -42,6 +53,8 @@ class LocalPrefs(context: Context, profile: String = Profiles.DEFAULT) {
 
     companion object {
         private const val KEY_OWN_LINKS = "ownLinks"
+        private const val KEY_LAST_SCREEN = "lastScreenName"
+        private const val KEY_LAST_PRIVATE = "lastScreenPrivate"
         const val MAX_NAME_LENGTH = 32
         const val MAX_JOINED_SCREENS = 100
         private const val KEY_NAME = "displayName"
