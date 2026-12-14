@@ -11,7 +11,10 @@ import org.junit.runner.RunWith
 /** Runs on a device or emulator (CI): the app opens on the lobby. */
 @RunWith(AndroidJUnit4::class)
 class StartTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val timeout = DeviceTimeout()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test

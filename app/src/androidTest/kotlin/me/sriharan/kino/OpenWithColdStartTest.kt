@@ -9,6 +9,7 @@ import me.sriharan.kino.ui.screen.ScreenController
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
@@ -18,6 +19,9 @@ import java.io.File
  * when the surface attaches).
  */
 class OpenWithColdStartTest {
+    @get:Rule
+    val timeout = DeviceTimeout()
+
     @Test
     fun aVideoOpenedWithKinoFromColdPlays() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext

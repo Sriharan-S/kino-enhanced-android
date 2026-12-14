@@ -49,7 +49,10 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 @OptIn(ExperimentalTestApi::class)
 class ScreenDeviceTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val timeout = DeviceTimeout()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     private val url: String? = InstrumentationRegistry.getArguments().getString("kinoTheatre")?.takeIf { it.isNotBlank() }

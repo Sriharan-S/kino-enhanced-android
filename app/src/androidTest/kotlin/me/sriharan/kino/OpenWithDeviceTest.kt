@@ -31,7 +31,10 @@ import java.io.File
  * (`-e kinoTheatre <url>`, as CI passes); the rest runs anywhere with the network.
  */
 class OpenWithDeviceTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val timeout = DeviceTimeout()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     private val theatre: String? = InstrumentationRegistry.getArguments().getString("kinoTheatre")?.takeIf { it.isNotBlank() }
